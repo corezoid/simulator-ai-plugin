@@ -14,6 +14,9 @@
   that a page sends one `/send` at a time.
 
 ### Fixed
+- updateForm no longer wipes a form's `parentId` (UAT inheritance), `ref`, `color`, `picture`,
+  `description`, `settings` or `tags`: omitted fields are carried over from the current form
+  (read-merge-write over the full-replace PUT); these fields are now also updateForm params
 - `pushSmartForm` rejected page configs that use components and keys added to the renderer since
   June (`extra.ignoreFormValidity` on a button, the `progressBar` class, the `extra` keys of the
   `graph`/`reactions` widgets, `table.extra.showScrollToTop`): the bundled CDU swagger is refreshed
