@@ -157,6 +157,10 @@ neither people nor organizations are not seen by the ownership and conflict rule
    fields filled and a picture, named links, accounts and transfers, and returns what it
    created and what it found already there. Give `layerId` to build on an existing layer
    instead; `pictures: given` sets only the pictures the case names, `none` leaves them alone.
+   When the workspace already has forms for people, companies or products, offer a mapping
+   (`mapping` / `mappingPath`, `$CLAUDE_PLUGIN_ROOT/docs/osint/mapping.md`) so the twin is made
+   of the user's own forms: find them with `searchForms`, read their field ids with `getForm`,
+   show the mapping to the user, and pass the same one to `osintCaseAnalyze(layerId)`.
    Actors are laid out as a tree from the most connected one; those already on the layer stay
    where the user put them unless `relayout: true` is given.
 3. It is repeatable: everything is found again by its ref (`osint:<caseId>:<id>`). If it stops

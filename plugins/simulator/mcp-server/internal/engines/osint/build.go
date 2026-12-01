@@ -63,6 +63,7 @@ type builder struct {
 	pictures string
 	uploaded map[string]string // picture key → storage name, within this build
 	relayout bool
+	mapped   map[string]*mappedForm // plan form title → the workspace form behind it
 }
 
 func (b *builder) get(path string, out any) error {
@@ -114,9 +115,10 @@ func notFound(err error) bool { return ecore.HTTPStatusOf(err) == http.StatusNot
 
 // BuildOptions tune a build.
 type BuildOptions struct {
-	LayerID  string // an existing layer to build on; empty gives the case its own graph and layer
-	Pictures string // PicturesAuto (default), PicturesGiven or PicturesNone
-	Relayout bool   // move the case's actors that are already on the layer to their planned places
+	LayerID  string   // an existing layer to build on; empty gives the case its own graph and layer
+	Pictures string   // PicturesAuto (default), PicturesGiven or PicturesNone
+	Relayout bool     // move the case's actors that are already on the layer to their planned places
+	Mapping  *Mapping // workspace forms to use instead of the OSINT forms
 }
 
 // Build creates the case in Simulator as its plan says.
@@ -125,14 +127,14 @@ func Build(ctx context.Context, c *Case, workspaceID string, opt BuildOptions) (
 		opt.Pictures = PicturesAuto
 	}
 	layerID := opt.LayerID
-	p := BuildPlan(c)
+	p := BuildPlanMapped(c, opt.Mapping)
 	if len(p.Actors) > maxBuildActors || len(p.Transfers) > maxBuildTransfers {
 		return nil, fmt.Errorf("the case has %d entities and %d transactions; one build call takes at most %d and %d",
 			len(p.Actors), len(p.Transfers), maxBuildActors, maxBuildTransfers)
 	}
 	b := &builder{ctx: ctx, base: ecore.BuildBaseURLForContext(ctx), ws: ecore.Seg(workspaceID),
 		res:      &BuildResult{Case: p.Case, Workspace: workspaceID, LayerID: layerID, Forms: map[string]int{}},
-		pictures: opt.Pictures, uploaded: map[string]string{}, relayout: opt.Relayout}
+		pictures: opt.Pictures, uploaded: map[string]string{}, relayout: opt.Relayout, mapped: map[string]*mappedForm{}}
 
 	steps := []struct {
 		name string
@@ -209,6 +211,15 @@ func withMissingFields(sections []map[string]any, fields []PlanField) ([]map[str
 
 func (b *builder) forms(p *Plan) error {
 	for _, f := range p.Forms {
+		if f.Mapped {
+			wf, err := b.workspaceForm(f)
+			if err != nil {
+				return err
+			}
+			b.res.Forms[f.Title] = wf.id
+			b.mapped[f.Title] = wf
+			continue
+		}
 		var found formReply
 		err := b.get("/forms/ref/"+b.ws+"/"+ecore.Seg(f.Ref), &found)
 		if err == nil && found.ID == 0 || notFound(err) {
@@ -259,6 +270,110 @@ func (b *builder) forms(p *Plan) error {
 	return nil
 }
 
+// workspaceForm finds a form of the workspace's own that a mapping names, and
+// checks that it has the fields the mapping fills. It changes nothing.
+//
+// A form may be a child in a tree of forms (the platform's Human is a child of
+// its block form). An actor of a child form is created under the root of the
+// tree, with the child's fields keyed "__form__<child id>:<field>" and the
+// child's default values sent along — that is what makes it an actor of the
+// child.
+func (b *builder) workspaceForm(f PlanForm) (*mappedForm, error) {
+	found, err := b.findWorkspaceForm(f)
+	if err != nil {
+		return nil, err
+	}
+	wf := &mappedForm{id: found.ID, root: found.ID}
+	if found.ParentID != 0 {
+		wf.defaults = map[string]any{}
+		for _, sec := range found.Form.Sections {
+			items, _ := sec["content"].([]any)
+			for _, it := range items {
+				field, _ := it.(map[string]any)
+				id, _ := field["id"].(string)
+				if id == "" || field["value"] == nil {
+					continue
+				}
+				value := field["value"]
+				// the view of a block is kept as JSON text in the form and as an object on the actor
+				if text, isText := value.(string); isText && id == "view" && text != "" {
+					var parsed any
+					if json.Unmarshal([]byte(text), &parsed) == nil {
+						value = parsed
+					}
+				}
+				wf.defaults[id] = value
+			}
+		}
+		for parent, hops := found.ParentID, 0; parent != 0; hops++ {
+			if hops > 10 {
+				return nil, fmt.Errorf("mapped form %s: its tree of forms is too deep", f.Title)
+			}
+			var up formReply
+			if err := b.get(fmt.Sprintf("/forms/%d", parent), &up); err != nil {
+				return nil, fmt.Errorf("mapped form %s: its parent form #%d: %w", f.Title, parent, err)
+			}
+			wf.root, parent = up.ID, up.ParentID
+		}
+	}
+	return wf, nil
+}
+
+// mappedForm is a workspace form a mapping names, as a build uses it.
+type mappedForm struct {
+	id       int            // the form itself
+	root     int            // the root of its tree: the form actors are created under
+	defaults map[string]any // for a child form: its fields' default values
+}
+
+// key is the data key of one of the form's fields on an actor.
+func (m *mappedForm) key(field string) string {
+	if m.id == m.root {
+		return field
+	}
+	return fmt.Sprintf("__form__%d:%s", m.id, field)
+}
+
+func (b *builder) findWorkspaceForm(f PlanForm) (*formReply, error) {
+	var found *formReply
+	if f.WorkspaceFormID != 0 {
+		var got formReply
+		if err := b.get(fmt.Sprintf("/forms/%d", f.WorkspaceFormID), &got); err != nil {
+			return nil, fmt.Errorf("mapped form #%d: %w", f.WorkspaceFormID, err)
+		}
+		found = &got
+	} else {
+		var err error
+		if found, err = b.formByTitle(f.WorkspaceForm); err != nil {
+			return nil, fmt.Errorf("mapped form %q: %w", f.WorkspaceForm, err)
+		}
+	}
+	if found == nil || found.ID == 0 {
+		return nil, fmt.Errorf("mapped form %s is not in the workspace; a mapping only uses forms that exist", f.Title)
+	}
+	have := map[string]bool{}
+	for _, sec := range found.Form.Sections {
+		items, _ := sec["content"].([]any)
+		for _, it := range items {
+			if m, ok := it.(map[string]any); ok {
+				if id, _ := m["id"].(string); id != "" {
+					have[id] = true
+				}
+			}
+		}
+	}
+	var missing []string
+	for _, field := range f.Fields {
+		if !have[field.ID] {
+			missing = append(missing, fmt.Sprintf("%s (for %s)", field.ID, field.Title))
+		}
+	}
+	if len(missing) > 0 {
+		return nil, fmt.Errorf("mapped form %s has no field %s; its fields are %s", f.Title, strings.Join(missing, ", "), strings.Join(sortedKeys(have), ", "))
+	}
+	return found, nil
+}
+
 // formReply is a form as the API returns it.
 type formReply struct {
 	ID          int    `json:"id"`
@@ -266,6 +381,7 @@ type formReply struct {
 	Ref         string `json:"ref"`
 	Color       string `json:"color"`
 	Description string `json:"description"`
+	ParentID    int    `json:"parentId"`
 	Form        struct {
 		Sections []map[string]any `json:"sections"`
 	} `json:"form"`
@@ -409,11 +525,21 @@ func (b *builder) actors(p *Plan) error {
 	for i := range p.Actors {
 		a := &p.Actors[i]
 		formID := b.res.Forms[a.Form]
+		wf := b.mapped[a.Form]
 		data := map[string]any{}
 		for k, v := range a.Data {
+			if wf != nil {
+				k = wf.key(k)
+			}
 			data[k] = v
 		}
-		body := map[string]any{"title": a.Title, "description": a.Description, "color": a.Color, "data": data}
+		if wf != nil {
+			formID = wf.root
+		}
+		body := map[string]any{"title": a.Title, "description": a.Description, "data": data}
+		if a.Color != "" {
+			body["color"] = a.Color // an actor of a mapped form keeps its form's colour
+		}
 		if a.GeoName != "" {
 			body["geoName"] = a.GeoName
 		}
@@ -434,6 +560,18 @@ func (b *builder) actors(p *Plan) error {
 		current, _ := have.Data[fieldPrefix+"picture"].(string)
 		switch {
 		case key == "":
+		case a.Mapped && exists && have.Picture != "":
+			// a mapped form has no field to remember the picture in: one that
+			// is there, ours or the user's, is left alone
+			b.res.Pictures.Existing++
+		case a.Mapped:
+			if name, err := b.picture(a, key); err != nil {
+				b.res.Pictures.Skipped++
+				b.res.Notes = append(b.res.Notes, fmt.Sprintf("picture of %s was not set: %v", a.CaseID, err))
+			} else {
+				body["picture"] = name
+				b.res.Pictures.Created++
+			}
 		case exists && have.Picture != "" && current == key:
 			data[fieldPrefix+"picture"] = key
 			b.res.Pictures.Existing++
@@ -457,6 +595,13 @@ func (b *builder) actors(p *Plan) error {
 			continue
 		}
 		body["ref"] = a.Ref
+		if wf != nil {
+			for field, v := range wf.defaults {
+				if _, set := data[wf.key(field)]; !set {
+					data[wf.key(field)] = v
+				}
+			}
+		}
 		var made actorReply
 		if err := b.send(http.MethodPost, fmt.Sprintf("/actors/actor/%d", formID), body, &made); err != nil {
 			return fmt.Errorf("create actor %s: %w", a.Ref, err)

@@ -207,7 +207,9 @@ without writing anything.
   stays in Simulator until removed there.
 - **Currencies.** A transaction between accounts in different currencies is not recorded;
   the build reports it.
-- **Forms.** A form that already exists keeps its own fields and gets the ones it lacks.
+- **Forms.** A form that already exists keeps its own fields and gets the ones it lacks. To
+  use the workspace's own forms instead of the `OSINT …` ones, give a mapping:
+  [`mapping.md`](mapping.md).
 - **Layout.** Each connected group is drawn as a tree growing to the right from its most
   connected entity: an entity's neighbours stand one column on, a parent level with the
   middle of its children. Links and payments both count as connections. Groups are stacked

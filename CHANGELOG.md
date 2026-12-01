@@ -11,6 +11,11 @@
   any layer; one built by `osintCaseBuild` keeps its ids, dates and grades. `osintCaseBuild`
   dates each transfer with the payment's own date (`originalDate`), so turnover by period in
   Simulator follows the case, not the day of the build.
+- Mapping to the workspace's own forms (`mapping` / `mappingPath` on `osintCasePlan`,
+  `osintCaseBuild` and `osintCaseAnalyze` with `layerId`): entities become actors of the forms
+  the mapping names, by entity type or by their `kind` attribute, with attributes in the mapped
+  fields; mapped forms are never created or changed, and a layer of such forms reads back as
+  people, organizations and so on (`docs/osint/mapping.md`).
 - A case can describe a market, not only an investigation: entities carry `metrics` (numbers as
   of `case.as_of`) that a build keeps as account balances — recording only the change, so a
   later build draws them over time — and rules can compare; the relation types `founder`,
