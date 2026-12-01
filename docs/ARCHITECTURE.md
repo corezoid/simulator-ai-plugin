@@ -309,6 +309,7 @@ ported from the original implementation:
 | `osintSources`           | `osint/sources.go`            | The built-in sources and the user's `osint-sources.yaml` (http_json sources); reports which `OSINT_…` key variables are set. Local only |
 | `osintCollect`           | `osint/collect.go`            | Read one source into an items file: Telegram public preview, a page's meta tags, RSS/Atom, or a user-defined JSON API. Goes through `ecore.UserURLClient`, refuses cross-host redirects, expands keys only from `OSINT_…` variables. Local only |
 | `osintActivity`          | `osint/activity.go`           | Counts and rankings over an items file, and a draft of case entries. Never returns item text. Local only |
+| (mapping)                | `osint/mapping.go`            | Optional argument of plan, build and layer analysis: which workspace forms entities become actors of. Mapped forms are looked up and checked, never created or changed; child forms of a form tree are created under the root |
 | `osintCaseGenerate`      | `osint/generate.go`           | Seeded synthetic case with planted schemes and the known answer; optionally written to a `.yaml` file |
 
 Engines share a small runtime config (`engines.Configure`: base URL + TLS) and read the

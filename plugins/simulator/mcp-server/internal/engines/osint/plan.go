@@ -35,6 +35,12 @@ type PlanForm struct {
 	EntityType string      `json:"entityType"`
 	Color      string      `json:"color"`
 	Fields     []PlanField `json:"fields"`
+	// Mapped marks a form of the workspace's own, named by a mapping: it is
+	// looked up, never created or changed. Fields are then the form's field
+	// ids, each titled with the attribute that fills it.
+	Mapped          bool   `json:"workspaceForm,omitempty"`
+	WorkspaceForm   string `json:"workspaceFormTitle,omitempty"`
+	WorkspaceFormID int    `json:"workspaceFormId,omitempty"`
 }
 
 // PlanField is one field of a form; an actor's data is keyed by ID.
@@ -57,6 +63,7 @@ type PlanActor struct {
 	// Picture is the picture given in the case; empty means a generated one.
 	Picture    string `json:"picture,omitempty"`
 	EntityType string `json:"entityType"`
+	Mapped     bool   `json:"workspaceForm,omitempty"`
 	GeoName    string `json:"geoName,omitempty"`
 	X          int    `json:"x"`
 	Y          int    `json:"y"`
@@ -190,8 +197,23 @@ func actorData(c *Case, ix *index, e *Entity) map[string]string {
 var formColors = map[string]string{"person": "#3b82f6", "organization": "#f59e0b", "asset": "#10b981",
 	"location": "#8b5cf6", "document": "#64748b", "digital": "#06b6d4", "other": "#94a3b8"}
 
+// planMetrics plans an account for each metric of an entity.
+func (p *Plan) planMetrics(c *Case, e *Entity, prefix string) {
+	for _, name := range sortedKeys(e.Metrics) {
+		m := PlanMetric{ActorRef: prefix + e.ID, Entity: e.ID, Name: name, AccountName: metricAccount(name), Value: e.Metrics[name].String()}
+		if !c.Meta.AsOf.IsZero() {
+			m.Date, m.when = c.Meta.AsOf.String(), c.Meta.AsOf.Time().UnixMilli()
+		}
+		p.Metrics = append(p.Metrics, m)
+	}
+}
+
 // BuildPlan turns a checked case into a plan.
-func BuildPlan(c *Case) *Plan {
+func BuildPlan(c *Case) *Plan { return BuildPlanMapped(c, nil) }
+
+// BuildPlanMapped is BuildPlan with a mapping: entities the mapping names a
+// workspace form for become actors of that form.
+func BuildPlanMapped(c *Case, m *Mapping) *Plan {
 	ix := buildIndex(c)
 	prefix := "osint:" + c.Meta.ID + ":"
 	p := &Plan{Case: c.Meta.ID, Synthetic: c.Meta.Synthetic, RefPrefix: prefix, Layer: "OSINT · " + c.Meta.Title,
@@ -200,10 +222,34 @@ func BuildPlan(c *Case) *Plan {
 
 	formTitle := func(t string) string { return "OSINT " + strings.ToUpper(t[:1]) + t[1:] }
 	at := layoutOf(c, ix)
+	planned := map[string]bool{}
 	for _, t := range entityTypes {
 		used := false
 		for _, e := range c.Entities {
 			if e.Type != t {
+				continue
+			}
+			if fm, ok := m.target(&e); ok {
+				// an actor of the workspace's own form: only the fields the mapping names
+				data := map[string]string{}
+				for _, attr := range sortedKeys(fm.Fields) {
+					if v := strings.TrimSpace(e.Attrs[attr]); v != "" {
+						data[fm.Fields[attr]] = v
+					}
+				}
+				a := PlanActor{Ref: prefix + e.ID, CaseID: e.ID, Form: fm.key(), Title: e.Title, Description: describeEntity(c, ix, &e),
+					Grade: claimGrade(ix, e.Sources, e.Credibility), Data: data, Picture: e.Picture, EntityType: t, Mapped: true,
+					X: at[e.ID][0], Y: at[e.ID][1]}
+				p.Actors = append(p.Actors, a)
+				if !planned[fm.key()] {
+					planned[fm.key()] = true
+					pf := PlanForm{Title: fm.key(), EntityType: t, Mapped: true, WorkspaceForm: fm.Form, WorkspaceFormID: fm.FormID}
+					for _, attr := range sortedKeys(fm.Fields) {
+						pf.Fields = append(pf.Fields, PlanField{ID: fm.Fields[attr], Title: attr})
+					}
+					p.Forms = append(p.Forms, pf)
+				}
+				p.planMetrics(c, &e, prefix)
 				continue
 			}
 			used = true
@@ -215,13 +261,7 @@ func BuildPlan(c *Case) *Plan {
 				a.GeoName = e.Title
 			}
 			p.Actors = append(p.Actors, a)
-			for _, name := range sortedKeys(e.Metrics) {
-				m := PlanMetric{ActorRef: prefix + e.ID, Entity: e.ID, Name: name, AccountName: metricAccount(name), Value: e.Metrics[name].String()}
-				if !c.Meta.AsOf.IsZero() {
-					m.Date, m.when = c.Meta.AsOf.String(), c.Meta.AsOf.Time().UnixMilli()
-				}
-				p.Metrics = append(p.Metrics, m)
-			}
+			p.planMetrics(c, &e, prefix)
 		}
 		if used {
 			p.Forms = append(p.Forms, PlanForm{Title: formTitle(t), Ref: "osint-" + t, EntityType: t, Color: formColors[t], Fields: formFieldsOf(t)})

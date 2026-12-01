@@ -33,6 +33,7 @@ type fakeSimulator struct {
 	sections   map[string]any               // form ref → sections
 	formPuts   int
 	moves      int
+	parents    map[int]int
 	formTitle  map[string]string           // form id → title
 	names      map[string]string           // account name id → name
 	rows       map[string][]map[string]any // account id → its transactions
@@ -53,7 +54,7 @@ func newFakeSimulator() *fakeSimulator {
 	return &fakeSimulator{forms: map[string]int{}, actors: map[string]string{}, links: map[string]map[string]string{},
 		accounts: map[string][]map[string]any{}, transfers: map[string]string{}, posts: map[string]int{},
 		bodies: map[string]map[string]any{}, sections: map[string]any{}, formTitle: map[string]string{"1": "Graphs", "2": "Layers"},
-		names: map[string]string{}, rows: map[string][]map[string]any{}, refs: map[string]bool{}, currencies: map[string]int{}}
+		names: map[string]string{}, rows: map[string][]map[string]any{}, refs: map[string]bool{}, currencies: map[string]int{}, parents: map[int]int{}}
 }
 
 func (f *fakeSimulator) id() int { f.next++; return 1000 + f.next }
@@ -113,7 +114,7 @@ func (f *fakeSimulator) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				if strings.HasPrefix(r, "lost-") {
 					r = ""
 				}
-				reply(map[string]any{"id": id, "title": f.formTitle[seg[1]], "ref": r, "form": map[string]any{"sections": f.sections[ref]}})
+				reply(map[string]any{"id": id, "title": f.formTitle[seg[1]], "ref": r, "parentId": f.parents[id], "form": map[string]any{"sections": f.sections[ref]}})
 				return
 			}
 		}
@@ -147,6 +148,7 @@ func (f *fakeSimulator) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		id := fmt.Sprintf("actor-%d", f.id())
 		f.actors[seg[2]+"/"+obj["ref"].(string)] = id
 		obj["formTitle"] = f.formTitle[seg[2]]
+		obj["formId"], _ = strconv.Atoi(seg[2])
 		f.bodies[id] = obj
 		reply(map[string]any{"id": id})
 	case path == "PUT actors/actor":
@@ -178,7 +180,7 @@ func (f *fakeSimulator) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			// a node carries what the actor holds, as the real API returns it
 			for _, n := range f.nodes {
 				b := f.bodies[n["id"].(string)]
-				items = append(items, map[string]any{"id": n["id"], "laId": n["laId"], "title": b["title"], "formTitle": b["formTitle"], "data": b["data"],
+				items = append(items, map[string]any{"id": n["id"], "laId": n["laId"], "title": b["title"], "formTitle": b["formTitle"], "formId": b["formId"], "ref": b["ref"], "data": b["data"],
 					"position": n["position"]})
 			}
 		}
@@ -774,5 +776,175 @@ func TestMetricsAreKeptAsAccountBalances(t *testing.T) {
 	}
 	if got := back.Entities[0].Metrics; got["github_stars"].String() != "90" || got["employees"].String() != "40" || len(back.Accounts) != 0 {
 		t.Errorf("read back: metrics %v, %d accounts", got, len(back.Accounts))
+	}
+}
+
+const mappingYAML = `
+mapping: {id: crm}
+forms:
+  person: {form: Contact, fields: {phone: item_phone, dob: item_born}}
+  organization: {form_id: 501}
+kinds:
+  software product: {form: Product, type: asset, fields: {identifier: item_sku}}
+`
+
+// seedForm puts a form of the workspace's own into the fake.
+func (f *fakeSimulator) seedForm(id int, title string, fields ...string) {
+	ref := "own-" + strconv.Itoa(id)
+	var content []any
+	for _, field := range fields {
+		content = append(content, map[string]any{"id": field, "class": "edit"})
+	}
+	f.forms[ref], f.formTitle[strconv.Itoa(id)] = id, title
+	f.sections[ref] = []any{map[string]any{"title": "Main", "content": content}}
+}
+
+// With a mapping, entities become actors of the workspace's own forms, with
+// the mapped attributes in the mapped fields; the forms are not touched, and
+// the layer reads back as the same case.
+func TestBuildIntoWorkspaceForms(t *testing.T) {
+	fake := newFakeSimulator()
+	srv := httptest.NewServer(fake)
+	defer srv.Close()
+	ctx := apiclient.WithBaseURL(context.Background(), srv.URL)
+	fake.seedForm(500, "Contact", "item_phone", "item_born", "item_own")
+	fake.seedForm(501, "Company")
+	fake.seedForm(502, "Product", "item_sku")
+	m, err := LoadMapping([]byte(mappingYAML))
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := mustLoad(t, `
+case: {id: crm, title: CRM}
+entities:
+  - {id: ann, type: person, title: Ann, attrs: {phone: "+000 1", dob: 1980-01-02, occupation: owner}}
+  - {id: acme, type: organization, title: Acme, attrs: {country: X}}
+  - {id: app, type: asset, title: App, attrs: {kind: Software Product, identifier: SKU-1}}
+  - {id: hq, type: location, title: HQ}
+relations:
+  - {from: ann, to: acme, type: owns, share: 100}
+  - {from: app, to: acme, type: product_of}
+  - {from: acme, to: hq, type: located_at}
+`)
+	res, err := Build(ctx, c, "ws", BuildOptions{Mapping: m})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// one OSINT form, for the location nothing maps; the three workspace forms are found, not made or changed
+	if fake.posts["form"] != 1 || fake.formPuts != 0 || res.Forms["Contact"] != 500 || res.Forms["form #501"] != 501 || res.Forms["Product"] != 502 {
+		t.Fatalf("forms: created %d, updated %d, %v", fake.posts["form"], fake.formPuts, res.Forms)
+	}
+	ann := fake.bodies[fake.actors["500/osint:crm:ann"]]
+	data, _ := ann["data"].(map[string]any)
+	if len(data) != 2 || data["item_phone"] != "+000 1" || data["item_born"] != "1980-01-02" || ann["color"] != nil ||
+		!strings.Contains(ann["description"].(string), "occupation") || ann["picture"] == nil {
+		t.Errorf("Ann in the Contact form: %v", ann)
+	}
+	if app := fake.bodies[fake.actors["502/osint:crm:app"]]; app == nil || app["data"].(map[string]any)["item_sku"] != "SKU-1" {
+		t.Errorf("the product: %v", app)
+	}
+	// again: nothing new, and the pictures are left as they are
+	uploads := fake.posts["upload"]
+	if res, err = Build(ctx, c, "ws", BuildOptions{Mapping: m}); err != nil || res.Actors.Created != 0 || fake.posts["upload"] != uploads || fake.formPuts != 0 {
+		t.Errorf("second build: %v %+v, uploads %d → %d", err, res.Actors, uploads, fake.posts["upload"])
+	}
+
+	// the layer reads back with the same ids, types, attributes and findings
+	back, notes, err := FromLayerMapped(ctx, res.LayerID, m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]Entity{}
+	for _, e := range back.Entities {
+		got[e.ID] = e
+	}
+	if got["ann"].Type != "person" || got["ann"].Attrs["phone"] != "+000 1" || got["acme"].Type != "organization" ||
+		got["app"].Type != "asset" || got["app"].Attrs["kind"] != "software product" || got["app"].Attrs["identifier"] != "SKU-1" || got["hq"].Type != "location" {
+		t.Errorf("read back: %+v", got)
+	}
+	if strings.Contains(strings.Join(notes, " "), "read as type") {
+		t.Errorf("mapped forms were reported as unknown: %v", notes)
+	}
+	if len(Analyze(back, Options{}).Ownership) != 1 {
+		t.Errorf("ownership is not read from the mapped layer")
+	}
+	// without the mapping the same layer has no people or organizations
+	plain, notes, _ := FromLayer(ctx, res.LayerID)
+	if plain.Entities[0].Type != "other" && plain.Entities[1].Type != "other" || !strings.Contains(strings.Join(notes, " "), "A mapping can say") {
+		t.Errorf("without a mapping: %+v %v", plain.Entities, notes)
+	}
+}
+
+// A form that is a child in a tree of forms: the actor is created under the
+// root, its fields carry the child's id, and it reads back as the child.
+func TestBuildIntoAChildForm(t *testing.T) {
+	fake := newFakeSimulator()
+	srv := httptest.NewServer(fake)
+	defer srv.Close()
+	ctx := apiclient.WithBaseURL(context.Background(), srv.URL)
+	fake.seedForm(700, "Block")
+	fake.seedForm(701, "Human")
+	fake.parents[701] = 700
+	fake.sections["own-701"] = []any{map[string]any{"title": "Main", "content": []any{
+		map[string]any{"id": "item_phone", "class": "edit"},
+		map[string]any{"id": "view", "class": "edit", "value": `{"shape":"round"}`},
+		map[string]any{"id": "blockId", "class": "edit", "value": "human"}}}}
+	m, err := LoadMapping([]byte("forms: {person: {form_id: 701, fields: {phone: item_phone}}}\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := mustLoad(t, "case: {id: tree, title: Tree}\nentities:\n  - {id: ann, type: person, title: Ann, attrs: {phone: \"+000 1\"}}\n")
+	res, err := Build(ctx, c, "ws", BuildOptions{Mapping: m, Pictures: PicturesNone})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ann := fake.bodies[fake.actors["700/osint:tree:ann"]]
+	if ann == nil {
+		t.Fatalf("the actor was not created under the root form: %v", fake.actors)
+	}
+	data := ann["data"].(map[string]any)
+	view, _ := data["__form__701:view"].(map[string]any)
+	if data["__form__701:item_phone"] != "+000 1" || data["__form__701:blockId"] != "human" || view["shape"] != "round" || data["item_phone"] != nil {
+		t.Errorf("data: %v", data)
+	}
+	back, _, err := FromLayerMapped(ctx, res.LayerID, m)
+	if err != nil || back.Entities[0].ID != "ann" || back.Entities[0].Type != "person" || back.Entities[0].Attrs["phone"] != "+000 1" {
+		t.Errorf("read back: %v %+v", err, back)
+	}
+}
+
+func TestMappingRefusesWhatItCannotDo(t *testing.T) {
+	for name, src := range map[string]string{
+		"nothing mapped":        "mapping: {id: x}\n",
+		"an unknown type":       "forms: {company: {form: A}}\n",
+		"no form":               "forms: {person: {fields: {phone: item_1}}}\n",
+		"both title and id":     "forms: {person: {form: A, form_id: 3}}\n",
+		"a multiform field key": "forms: {person: {form: A, fields: {phone: \"__form__9:item\"}}}\n",
+		"an unknown key":        "forms: {person: {form: A, create: true}}\n",
+		"a bad kind type":       "kinds: {thing: {form: A, type: gadget}}\n",
+	} {
+		if _, err := LoadMapping([]byte(src)); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+	fake := newFakeSimulator()
+	srv := httptest.NewServer(fake)
+	defer srv.Close()
+	ctx := apiclient.WithBaseURL(context.Background(), srv.URL)
+	fake.seedForm(500, "Contact", "item_phone")
+	c := mustLoad(t, "case: {id: m, title: M}\nentities:\n  - {id: a, type: person, title: A}\n")
+	// a form that is not there is not created; a field that is not there is named
+	for src, want := range map[string]string{
+		"forms: {person: {form: Nobody}}\n":                            "is not in the workspace",
+		"forms: {person: {form: Contact, fields: {dob: item_born}}}\n": "has no field item_born (for dob)",
+	} {
+		m, err := LoadMapping([]byte(src))
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = Build(ctx, c, "ws", BuildOptions{Mapping: m})
+		if err == nil || !strings.Contains(err.Error(), want) || fake.posts["form"] != 0 || fake.posts["actor"] != 0 {
+			t.Errorf("%q: %v; forms %d, actors %d", src, err, fake.posts["form"], fake.posts["actor"])
+		}
 	}
 }

@@ -53,6 +53,7 @@ func Register(s *server.MCPServer) {
 	if !ecore.IsStateless() {
 		packFile = append(packFile, mcp.WithString("packPath", mcp.Description("A pack file, relative to the working directory.")))
 	}
+	packFile = append(packFile, mappingOpts()...)
 	s.AddTool(mcp.NewTool("osintCaseAnalyze", common(append(packFile,
 		mcp.WithDescription("Analyse an investigation case: effective beneficial ownership through chains of companies, "+
 			"circular ownership, one person fronting many companies, shared addresses and identifiers, pass-through "+
@@ -73,7 +74,7 @@ func Register(s *server.MCPServer) {
 		mcp.WithNumber("timeline", mcp.Description(fmt.Sprintf("Chronology entries (default %d, max 500).", defaultTimeline))),
 	)...)...), handleAnalyze)
 
-	s.AddTool(mcp.NewTool("osintCasePlan", common(
+	s.AddTool(mcp.NewTool("osintCasePlan", common(append(mappingOpts(),
 		mcp.WithDescription("Plan how to build an investigation case as a digital twin in Simulator: forms, actors with "+
 			"descriptions and positions, named links, accounts and transfers, each with a stable ref "+
 			"so that building twice changes nothing, plus the ordered steps and the curated tools that carry them out. "+
@@ -82,7 +83,7 @@ func Register(s *server.MCPServer) {
 		mcp.WithString("part", mcp.Description("Which part to return: summary (default), actors, links, accounts, transfers, chronology.")),
 		mcp.WithNumber("offset", mcp.Description("Items to skip in a list part (default 0).")),
 		mcp.WithNumber("limit", mcp.Description(fmt.Sprintf("Items per page of a list part (default %d, max %d).", defaultPlanPage, maxPlanPage))),
-	)...), handlePlan)
+	)...)...), handlePlan)
 
 	buildOpts := []mcp.ToolOption{
 		mcp.WithDescription("Build an investigation case in Simulator as a digital twin: a graph and a layer for the case, " +
@@ -105,6 +106,7 @@ func Register(s *server.MCPServer) {
 	if !ecore.IsStateless() {
 		buildOpts = append(buildOpts, mcp.WithString("casePath", mcp.Description("Case YAML file, relative to the working directory.")))
 	}
+	buildOpts = append(buildOpts, mappingOpts()...)
 	s.AddTool(mcp.NewTool("osintCaseBuild", buildOpts...), handleBuild)
 
 	returns := "Returns the case YAML, or writes it to `outPath`."
@@ -199,6 +201,35 @@ func refused(what string, rep *Report) *mcp.CallToolResult {
 		"errors": rep.Errors, "warnings": rep.Warnings})
 }
 
+// mappingArg loads the mapping a call names: its text, or a file of it.
+func mappingArg(args map[string]any) (*Mapping, error) {
+	if text, _ := args["mapping"].(string); text != "" {
+		return LoadMapping([]byte(text))
+	}
+	name, _ := args["mappingPath"].(string)
+	if name == "" {
+		return nil, nil
+	}
+	path, err := localPath(name)
+	if err != nil {
+		return nil, fmt.Errorf("mappingPath: %v", err)
+	}
+	src, err := os.ReadFile(path)
+	if err != nil {
+		return nil, fmt.Errorf("mappingPath: %v", err)
+	}
+	return LoadMapping(src)
+}
+
+// mappingOpts are the arguments that name a mapping.
+func mappingOpts() []mcp.ToolOption {
+	opts := []mcp.ToolOption{mcp.WithString("mapping", mcp.Description("YAML text of a mapping: which forms of the workspace entities become actors of (and are read back from), instead of the OSINT forms. Format: docs/osint/mapping.md."))}
+	if !ecore.IsStateless() {
+		opts = append(opts, mcp.WithString("mappingPath", mcp.Description("A mapping file, relative to the working directory.")))
+	}
+	return opts
+}
+
 // packArg loads the pack a call names: one that comes with the plugin, the
 // text of the user's own, or a file of it.
 func packArg(args map[string]any) (*Pack, error) {
@@ -269,7 +300,11 @@ func caseOrLayer(ctx context.Context, args map[string]any) (*Case, []string, *mc
 	if r := ecore.EnsureAuth(ctx); r != nil {
 		return nil, nil, r
 	}
-	c, notes, err := FromLayer(ctx, layerID)
+	m, err := mappingArg(args)
+	if err != nil {
+		return nil, nil, fail("%v", err)
+	}
+	c, notes, err := FromLayerMapped(ctx, layerID, m)
 	if err != nil {
 		return nil, nil, fail("%v", err)
 	}
@@ -323,7 +358,11 @@ func handlePlan(_ context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult
 	if !rep.OK() {
 		return refused("planned", rep), nil
 	}
-	p := BuildPlan(c)
+	mapping, err := mappingArg(args)
+	if err != nil {
+		return fail("%v", err), nil
+	}
+	p := BuildPlanMapped(c, mapping)
 	counts := map[string]int{"forms": len(p.Forms), "actors": len(p.Actors), "links": len(p.Links), "accounts": len(p.Accounts),
 		"transfers": len(p.Transfers), "chronology": len(p.Chronology)}
 	part, _ := args["part"].(string)
@@ -402,7 +441,11 @@ func handleBuild(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolRes
 		return fail("pictures %q is not one of auto, given, none", pictures), nil
 	}
 	relayout, _ := args["relayout"].(bool)
-	result, err := Build(ctx, c, ws, BuildOptions{LayerID: layerID, Pictures: pictures, Relayout: relayout})
+	mapping, err := mappingArg(args)
+	if err != nil {
+		return fail("%v", err), nil
+	}
+	result, err := Build(ctx, c, ws, BuildOptions{LayerID: layerID, Pictures: pictures, Relayout: relayout, Mapping: mapping})
 	out := map[string]any{"ok": err == nil, "build": result}
 	if err != nil {
 		out["error"] = err.Error()

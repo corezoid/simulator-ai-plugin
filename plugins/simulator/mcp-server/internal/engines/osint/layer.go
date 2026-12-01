@@ -6,6 +6,7 @@ import (
 	"math/big"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -25,14 +26,57 @@ const (
 // only one built from a case; what a layer does not hold — the source of each
 // claim — is said in the notes.
 func FromLayer(ctx context.Context, layerID string) (*Case, []string, error) {
+	return FromLayerMapped(ctx, layerID, nil)
+}
+
+// FromLayerMapped is FromLayer with a mapping: actors of the forms it names
+// are read as entities of the types it gives them.
+func FromLayerMapped(ctx context.Context, layerID string, m *Mapping) (*Case, []string, error) {
 	b := &builder{ctx: ctx, base: ecore.BuildBaseURLForContext(ctx), res: &BuildResult{LayerID: layerID}}
 	c := &Case{Meta: Meta{ID: "layer-" + layerID[:8], Title: "Layer " + layerID}}
 	var notes []string
+
+	// the forms the mapping names, by their id: an actor of a child form shows
+	// the root of its tree as its form, and the child in its data keys
+	type reading struct {
+		entityType, kind string
+		fields           map[string]string
+		form             *mappedForm
+	}
+	readings := map[int]reading{}
+	if m != nil {
+		resolve := func(entityType, kind string, fm FormMap) error {
+			wf, err := b.workspaceForm(PlanForm{Title: fm.key(), WorkspaceForm: fm.Form, WorkspaceFormID: fm.FormID})
+			if err != nil {
+				return err
+			}
+			readings[wf.id] = reading{entityType, kind, fm.Fields, wf}
+			return nil
+		}
+		for _, t := range entityTypes {
+			if fm, ok := m.Forms[t]; ok {
+				if err := resolve(t, "", fm); err != nil {
+					return nil, nil, err
+				}
+			}
+		}
+		for _, k := range sortedKeys(m.Kinds) {
+			t := m.Kinds[k].Type
+			if t == "" {
+				t = "other"
+			}
+			if err := resolve(t, k, m.Kinds[k]); err != nil {
+				return nil, nil, err
+			}
+		}
+	}
 
 	nodes, err := layerPage[struct {
 		ID        string         `json:"id"`
 		Title     string         `json:"title"`
 		FormTitle string         `json:"formTitle"`
+		FormID    int            `json:"formId"`
+		Ref       string         `json:"ref"`
 		Data      map[string]any `json:"data"`
 	}](b, "nodes")
 	if err != nil {
@@ -73,6 +117,14 @@ func FromLayer(ctx context.Context, layerID string) (*Case, []string, error) {
 	for i, n := range nodes {
 		str := func(key string) string { s, _ := n.Data[fieldPrefix+key].(string); return s }
 		id := str("id")
+		if id == "" {
+			// an actor a build made carries its id in the case as the end of its ref
+			if rest, ok := strings.CutPrefix(n.Ref, "osint:"); ok {
+				if i := strings.LastIndex(rest, ":"); i >= 0 {
+					id = rest[i+1:]
+				}
+			}
+		}
 		if !idRe.MatchString(id) || used[id] {
 			id = fmt.Sprintf("n%d", i+1)
 		}
@@ -82,7 +134,25 @@ func FromLayer(ctx context.Context, layerID string) (*Case, []string, error) {
 		if e.Title == "" {
 			e.Title = id
 		}
-		if e.Type == "other" && !strings.HasPrefix(n.FormTitle, "OSINT ") && n.FormTitle != "" {
+		formID := n.FormID
+		for key := range n.Data {
+			if rest, ok := strings.CutPrefix(key, "__form__"); ok {
+				if id, err := strconv.Atoi(strings.SplitN(rest, ":", 2)[0]); err == nil && readings[id].form != nil {
+					formID = id
+				}
+			}
+		}
+		if rd, ok := readings[formID]; ok {
+			e.Type = rd.entityType
+			if rd.kind != "" {
+				e.Attrs["kind"] = rd.kind
+			}
+			for attr, field := range rd.fields {
+				if v, _ := n.Data[rd.form.key(field)].(string); v != "" {
+					e.Attrs[attr] = v
+				}
+			}
+		} else if e.Type == "other" && !strings.HasPrefix(n.FormTitle, "OSINT ") && n.FormTitle != "" {
 			e.Attrs["kind"] = n.FormTitle
 			unknownForms[n.FormTitle] = true
 		}
@@ -103,7 +173,7 @@ func FromLayer(ctx context.Context, layerID string) (*Case, []string, error) {
 		c.Entities = append(c.Entities, e)
 	}
 	if len(unknownForms) > 0 {
-		notes = append(notes, fmt.Sprintf("Actors of the forms %s are read as type \"other\": rules that need to know a person from an organization (beneficial owners, directorships, conflicts of interest) do not see them.",
+		notes = append(notes, fmt.Sprintf("Actors of the forms %s are read as type \"other\": rules that need to know a person from an organization (beneficial owners, directorships, conflicts of interest) do not see them. A mapping can say what they are.",
 			strings.Join(sortedKeys(unknownForms), ", ")))
 	}
 
