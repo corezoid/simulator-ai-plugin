@@ -1,5 +1,10 @@
 # Changelog
 
+## [2.17.0]
+
+### Changed
+- Maintenance release.
+
 ## [2.16.0]
 
 ### Added
