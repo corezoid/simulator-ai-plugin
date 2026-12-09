@@ -302,6 +302,7 @@ edges:
 - `edges` reference actor `id` fields (local names work, they are resolved at push time).
 - The only top-level keys are `layerId`, `actors` and `edges`. Any other key (e.g. `links:`)
   is ignored and reported in the push result's `warnings`.
+- A file with no `edges:` key leaves the layer's edges alone; `edges: []` removes them all.
 - `pushGraphFile` creates each edge as a link **and** draws it on the layer. Always read
   `warnings` and `edges.notPlaced` in its result — an edge whose endpoint is not on the
   layer is linked but not drawn, and is listed there.
@@ -630,14 +631,16 @@ createLink(source="<a>", target="<b>")                  → edgeId
 massLink(links=[{"source":"<a>","target":"<b>"}, ...])
 
 // massLink/createLink create the logical edge only — it is NOT drawn on any layer.
-// To draw it, either pass layerId (both actors must already be placed on that layer;
-// the result reports placed / reason per link):
-createLink(source="<a>", target="<b>", layerId="<layerActorId>")                   // check placement.placed
+// Their result always says so: placement.placed (createLink) / placements[].placed +
+// notPlacedCount (massLink) are false until the edge is placed.
+// To draw it, either pass layerId (both actors must already be placed on that layer):
+createLink(source="<a>", target="<b>", layerId="<layerActorId>")                   // check placement.placed == true
 massLink(links=[{"source":"<a>","target":"<b>"}, ...], layerId="<layerActorId>")   // check notPlacedCount == 0
 // ...or place it yourself with manageLayerActors (actorId = the layer-actor UUID).
 // laIdSource / laIdTarget are the laIds of the two NODES on this layer (from the node
 // placement's response data.nodesMap, or getLayerActorsPaginated). An edge placed without
-// them is stored but never drawn. Place nodes first, edges in a second call:
+// them is stored but not drawn when the layer is opened in the editor (verified in the
+// editor), so the tool fills in missing ones — including for nodes placed in the same call:
 manageLayerActors(actorId="<layerActorId>", items=[{"action":"create","data":{"id":"<edgeId>","type":"edge","laIdSource":<laA>,"laIdTarget":<laB>}}])
 
 // Edge LINE STYLE — put it in the placed edge's data.layerSettings.lineStyle

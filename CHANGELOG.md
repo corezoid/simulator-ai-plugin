@@ -12,11 +12,13 @@
 ### Fixed
 - Edges built through MCP are now drawn on the layer instead of being silently lost: `createLink` /
   `massLink` take an optional `layerId` that places each new edge with both node laIds and report
-  `placed` + `reason` per link; `manageLayerActors` resolves a missing `laIdSource` / `laIdTarget`
-  or rejects the call (an edge stored without them is never rendered); `pushGraphFile` takes node
+  `placed` + `reason` per link; `manageLayerActors` fills in a missing `laIdSource` / `laIdTarget`
+  (placing nodes ahead of their edges when both come in one call) or rejects the call, because an
+  edge placed without them is not drawn in the editor; `pushGraphFile` takes node
   laIds from the placement response, lists every linked-but-not-drawn edge in `warnings`
   (`edges.notPlaced`), warns on a file with actors and no edges, and no longer deletes a layer's
-  edges when the edge list is under an unknown key such as `links:`. `createActor`'s
+  edges when the file has no `edges:` key (left out, or misspelled as `links:`) — only an explicit
+  `edges: []` removes them. `createActor`'s
   `contextLayerId` is documented as what it is (title numbering, not placement), and the
   graph-building recipes in the skills are corrected.
 - `pushSmartForm` rejected page configs that use components and keys added to the renderer since
@@ -25,6 +27,9 @@
   from control-cdu-doc.
 
 ### Changed
+- `createLink` and `massLink` results now always say whether the link is drawn: `createLink` adds
+  `placement: {placed, reason, …}` and `massLink` adds `placements[]`, `placedCount` and
+  `notPlacedCount` next to the unchanged `data` — `placed:false` when no `layerId` was given.
 - The papi drift-gate spec follows the pong-server pseudonym (CE-16100): `PUT
   /users/pseudonym/{userId}` requires `originalUser`, which takes `nick`, `avatar` and the Widget
   name `shortNick` (`nick` or `shortNick`, unknown keys dropped); the same `originalUser` schema

@@ -297,7 +297,8 @@ post-actors-actor-formId(
 ### 3. Build a Graph Structure
 
 Creating a link does not draw it: an edge appears on the canvas only once it is placed on
-the layer with the laIds of its two nodes. Build in this order:
+the layer with the laIds of its two nodes (`createLink` / `massLink` report `placed:false`
+until then). Build in this order:
 
 ```
 # 1. Graph container + layer (canvas), linked together
