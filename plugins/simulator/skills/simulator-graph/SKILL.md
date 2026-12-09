@@ -289,8 +289,8 @@ actors:
 edges:
   - source: local_name_or_uuid   # references actor id field
     target: local_name_or_uuid
-    source_title: "My Block"     # informational only, not sent to server
-    target_title: "Other Block"
+    sourceTitle: "My Block"      # informational only, not sent to server
+    targetTitle: "Other Block"
 ```
 
 **Rules:**
@@ -300,6 +300,11 @@ edges:
 - Do **not** include `data` for system forms — the server auto-injects shape/view.
 - `formName` takes priority over `formId` when both are present.
 - `edges` reference actor `id` fields (local names work, they are resolved at push time).
+- The only top-level keys are `layerId`, `actors` and `edges`. Any other key (e.g. `links:`)
+  is ignored and reported in the push result's `warnings`.
+- `pushGraphFile` creates each edge as a link **and** draws it on the layer. Always read
+  `warnings` and `edges.notPlaced` in its result — an edge whose endpoint is not on the
+  layer is linked but not drawn, and is listed there.
 
 ---
 
@@ -316,7 +321,11 @@ createActor(formId=3279, color="#F04438", pictureObject={
   width:  800,                                     // display size on the canvas
   height: 8,
   type:   "napkin"
-}, contextLayerId="<layerId>")
+})                                                  → actorId
+// createActor never places the actor — put it on the layer explicitly:
+manageLayerActors(actorId="<layerId>", items=[
+  { action:"create", data:{ id:"<actorId>", type:"node", position:{ x:0, y:0 } } }
+])
 ```
 
 - `img` — the image as a data URI (e.g. a thin red PNG to draw a divider line).
@@ -620,8 +629,15 @@ createLink(source="<a>", target="<b>")                  → edgeId
 // Up to 50 links in one call; each object's edgeTypeId is optional (same hierarchy default).
 massLink(links=[{"source":"<a>","target":"<b>"}, ...])
 
-// massLink/createLink create the logical edge only. To also show an edge on a layer,
-// place it with manageLayerActors (actorId = the layer-actor UUID):
+// massLink/createLink create the logical edge only — it is NOT drawn on any layer.
+// To draw it, either pass layerId (both actors must already be placed on that layer;
+// the result reports placed / reason per link):
+createLink(source="<a>", target="<b>", layerId="<layerActorId>")                   // check placement.placed
+massLink(links=[{"source":"<a>","target":"<b>"}, ...], layerId="<layerActorId>")   // check notPlacedCount == 0
+// ...or place it yourself with manageLayerActors (actorId = the layer-actor UUID).
+// laIdSource / laIdTarget are the laIds of the two NODES on this layer (from the node
+// placement's response data.nodesMap, or getLayerActorsPaginated). An edge placed without
+// them is stored but never drawn. Place nodes first, edges in a second call:
 manageLayerActors(actorId="<layerActorId>", items=[{"action":"create","data":{"id":"<edgeId>","type":"edge","laIdSource":<laA>,"laIdTarget":<laB>}}])
 
 // Edge LINE STYLE — put it in the placed edge's data.layerSettings.lineStyle
@@ -676,7 +692,7 @@ searchLayerActors(actorId="<layerActorId>", query="...")
 // for it first to read a layer; if you do and hit that error, switch to getLayerActorsPaginated
 // (do NOT give up). `filter` keeps each page small.
 getLayerActors(actorId="<layerActorId>")                 // whole layer in one call — small layers only
-existLayerElement(actorId="<layerActorId>", id="<actorOrEdgeId>", type="actor")  // is a node/edge on the layer — dedupe before placing
+existLayerElement(actorId="<layerActorId>", id="<actorOrEdgeId>", type="node")  // type: "node" (id = actor UUID) | "edge" (id = edge UUID); returns its placements (laId…) — dedupe before placing
 moveActors(sourceActorId="<layerA>", targetActorId="<layerB>", items=[{"actorId":"<a1>"}])  // ≤10 actors between layers
 cleanGraphLayer(actorId="<layerActorId>")                // wipe the layer (actors remain) — destructive
 ```

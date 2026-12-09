@@ -168,7 +168,7 @@ createActor(
   title="Toyota Camry 2023",
   color="#409547",                 # optional
   ref="car-toyota-camry-2023",     # optional, unique per form
-  contextLayerId="<layer UUID>",   # optional — place it on a layer
+  contextLayerId="<layer UUID>",   # optional — only numbers the default title ("Actor N") when title is omitted; it does NOT place the actor (use manageLayerActors for that)
   data={
     "item_make":  "Toyota",
     "item_model": "Camry",

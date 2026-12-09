@@ -296,21 +296,37 @@ post-actors-actor-formId(
 
 ### 3. Build a Graph Structure
 
+Creating a link does not draw it: an edge appears on the canvas only once it is placed on
+the layer with the laIds of its two nodes. Build in this order:
+
 ```
-# Create graph actor (use Graph system form ID)
-post-actors-actor-formId(formId="<graph-form-id>", body='{"title": "My Graph"}')
+# 1. Graph container + layer (canvas), linked together
+createActor(formName="Graphs", title="My Graph", data={})      → graphId
+createActor(formName="Layers", title="Main View", data={})     → layerId
+createLink(source="<graphId>", target="<layerId>")
 
-# Create layer actor (use Layer system form ID)
-post-actors-actor-formId(formId="<layer-form-id>", body='{"title": "Main View"}')
+# 2. Create the actors (one call each)
+createActor(formId=42, title="Sales", data={})                 → actorA
+createActor(formId=42, title="Support", data={})               → actorB
 
-# Link layer to graph
-post-actors-link-accId(accId="<accId>",
-  body='{"fromActorId": "<graph-id>", "toActorId": "<layer-id>", "typeId": <edge-type-id>}')
+# 3. Place the NODES on the layer — createActor does not place them
+manageLayerActors(actorId="<layerId>", items=[
+  {"action":"create","data":{"id":"<actorA>","type":"node","position":{"x":0,"y":0}}},
+  {"action":"create","data":{"id":"<actorB>","type":"node","position":{"x":300,"y":0}}}])
+  → data.nodesMap: [{laId, actorId}]   # each node's laId on this layer
 
-# Add actors to layer
-post-graph_layers-actors-layerId(layerId="<layer-id>",
-  body='{"actors": [{"actorId": "<actor-id>", "x": 0, "y": 0}]}')
+# 4. Create the links AND draw them: layerId places each edge with both laIds
+massLink(links=[{"source":"<actorA>","target":"<actorB>"}], layerId="<layerId>")
+  → every placements[].placed must be true (notPlacedCount == 0)
+
+#    By hand instead: massLink without layerId → edge ids, then
+#    manageLayerActors(actorId="<layerId>", items=[{"action":"create","data":{"id":"<edgeId>",
+#      "type":"edge","laIdSource":<laA>,"laIdTarget":<laB>}}]) — never an edge without both laIds
 ```
+
+`pushGraphFile` does steps 2–4 in one call from a `<layerId>.yaml` file (`actors:` +
+`edges:`) and is the preferred way to build or edit a whole graph — see `simulator-graph`.
+Read `warnings` and `edges.notPlaced` in its result.
 
 ### 4. Manage Financial Accounts
 
