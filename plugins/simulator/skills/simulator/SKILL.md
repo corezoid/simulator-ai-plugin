@@ -322,7 +322,7 @@ massLink(links=[{"source":"<actorA>","target":"<actorB>"}], layerId="<layerId>")
 
 #    By hand instead: massLink without layerId → edge ids, then
 #    manageLayerActors(actorId="<layerId>", items=[{"action":"create","data":{"id":"<edgeId>",
-#      "type":"edge","laIdSource":<laA>,"laIdTarget":<laB>}}]) — never an edge without both laIds
+#      "type":"edge","laIdSource":"<laA>","laIdTarget":"<laB>"}}]) — never an edge without both laIds
 ```
 
 `pushGraphFile` does steps 2–4 in one call from a `<layerId>.yaml` file (`actors:` +

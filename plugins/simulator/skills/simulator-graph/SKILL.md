@@ -171,7 +171,7 @@ you place the edge** via `manageLayerActors`:
 
 ```
 manageLayerActors(actorId="<layerId>", items=[
-  { action:"create", data:{ id:"<edgeId>", type:"edge", laIdSource:<laA>, laIdTarget:<laB>,
+  { action:"create", data:{ id:"<edgeId>", type:"edge", laIdSource:"<laA>", laIdTarget:"<laB>",
       layerSettings:{ lineStyle:"dashed", color:"#E8924E", width:2, curveStyle:"straight" } } }
 ])
 ```
@@ -641,12 +641,12 @@ massLink(links=[{"source":"<a>","target":"<b>"}, ...], layerId="<layerActorId>")
 // placement's response data.nodesMap, or getLayerActorsPaginated). An edge placed without
 // them is stored but not drawn when the layer is opened in the editor (verified in the
 // editor), so the tool fills in missing ones — including for nodes placed in the same call:
-manageLayerActors(actorId="<layerActorId>", items=[{"action":"create","data":{"id":"<edgeId>","type":"edge","laIdSource":<laA>,"laIdTarget":<laB>}}])
+manageLayerActors(actorId="<layerActorId>", items=[{"action":"create","data":{"id":"<edgeId>","type":"edge","laIdSource":"<laA>","laIdTarget":"<laB>"}}])
 
 // Edge LINE STYLE — put it in the placed edge's data.layerSettings.lineStyle
 // (solid | dashed | dotted; omit → solid). Use distinct styles for distinct
 // edge meanings (e.g. dashed = dependency, dotted = hint, solid = hierarchy):
-manageLayerActors(actorId="<layerActorId>", items=[{"action":"create","data":{"id":"<edgeId>","type":"edge","laIdSource":<laA>,"laIdTarget":<laB>,"layerSettings":{"lineStyle":"dashed"}}}])
+manageLayerActors(actorId="<layerActorId>", items=[{"action":"create","data":{"id":"<edgeId>","type":"edge","laIdSource":"<laA>","laIdTarget":"<laB>","layerSettings":{"lineStyle":"dashed"}}}])
 // To CHANGE an edge's style, DELETE its placement then create it again — re-creating
 // without deleting first adds a DUPLICATE placement (the line is drawn twice).
 
