@@ -167,6 +167,10 @@ reinstall. Verify with `/mcp`. Full guide: README → "Local development".
      real-dependency flow (e.g. `finalizeTransaction` after authorize) that dry fixtures let the
      model reach but a placeholder-id 404 stops it from reaching live. An `argCheck` can carry
      `"dryOnly": true` for the same reason.
+   - An `argChecks` entry may be an **`anyOf` group** (`{"anyOf": [{tool, mustContain…}, …]}`) —
+     satisfied when one alternative's tool was called and its assertions hold. Use it when several
+     tool paths reach the same outcome (an edge is drawn by `pushGraphFile`, or by
+     `createLink`/`massLink` with `layerId`, or by `manageLayerActors` with an edge item).
    - For **live** (`make eval-live`): the runner scores tool *selection*, not backend success
      (a 404 still counts as "called"). Give prompts concrete ids/refs (or have them discover
      real entities via `getUsers`/`getForms`) so the model actually issues the call; add a

@@ -19,7 +19,8 @@
 //
 // Scenarios (testdata/eval-scenarios.json) may carry argChecks — per-tool assertions
 // on the model's arguments: mustContain / mustNotContain (regression guards) /
-// mustMatch (regexp), matched over the tool's canonical-compact args.
+// mustMatch (regexp), matched over the tool's canonical-compact args. An argCheck
+// may instead be an `anyOf` group of such checks (one alternative must hold).
 //
 // Opt-in: with no ANTHROPIC_API_KEY it prints "skipped" and exits 0.
 //
@@ -76,6 +77,13 @@ type argCheck struct {
 	// DryOnly: only enforce this check in dry mode (e.g. it asserts on the args of
 	// a follow-up call that is only reached when dry fixtures let step 1 succeed).
 	DryOnly bool `json:"dryOnly,omitempty"`
+	// AnyOf turns this check into an any-of group (Tool and the must* lists are
+	// then unused): it holds when at least ONE alternative holds, and an
+	// alternative only holds if its tool was actually called. Use it when
+	// several tool paths reach the same outcome and each needs its own argument
+	// assertion — e.g. an edge is drawn on a layer by pushGraphFile, OR by
+	// createLink/massLink with layerId, OR by manageLayerActors with an edge item.
+	AnyOf []argCheck `json:"anyOf,omitempty"`
 }
 
 type mcpTool struct {
@@ -266,6 +274,26 @@ func canonicalJSON(raw json.RawMessage) string {
 func failedArgChecks(checks []argCheck, argsByTool map[string]string) []string {
 	var fails []string
 	for _, ac := range checks {
+		if len(ac.AnyOf) > 0 {
+			held := false
+			var why []string
+			for _, alt := range ac.AnyOf {
+				if _, called := argsByTool[alt.Tool]; !called {
+					why = append(why, alt.Tool+" not called")
+					continue
+				}
+				altFails := failedArgChecks([]argCheck{alt}, argsByTool)
+				if len(altFails) == 0 {
+					held = true
+					break
+				}
+				why = append(why, altFails...)
+			}
+			if !held {
+				fails = append(fails, "no anyOf alternative held ("+strings.Join(why, "; ")+")")
+			}
+			continue
+		}
 		args := argsByTool[ac.Tool]
 		for _, want := range ac.MustContain {
 			if !strings.Contains(args, want) {

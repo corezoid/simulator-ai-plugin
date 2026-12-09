@@ -526,8 +526,77 @@
     "name": "Build a process graph on a layer",
     "prompt": "Build an onboarding process: Collect -> Review -> Approve, linked on a layer.",
     "tools": [
-      "createActor",
-      "createLink"
+      "createActor|pushGraphFile",
+      "manageLayerActors|pushGraphFile",
+      "createLink|massLink|pushGraphFile"
+    ],
+    "argChecks": [
+      {
+        "anyOf": [
+          {
+            "tool": "pushGraphFile"
+          },
+          {
+            "tool": "massLink",
+            "mustContain": [
+              "\"layerId\""
+            ]
+          },
+          {
+            "tool": "createLink",
+            "mustContain": [
+              "\"layerId\""
+            ]
+          },
+          {
+            "tool": "manageLayerActors",
+            "mustContain": [
+              "\"type\":\"edge\"",
+              "laIdSource",
+              "laIdTarget"
+            ]
+          }
+        ]
+      }
+    ],
+    "liveOnly": true
+  },
+  {
+    "name": "Create department actors on a layer and connect them",
+    "prompt": "On layer 14b284e0-5f77-4b40-bdde-f7058b05939f create actors for three departments - Sales, Support and Finance - and connect them: Sales to Support and Support to Finance. The connections must be visible as lines on that layer.",
+    "tools": [
+      "createActor|pushGraphFile",
+      "manageLayerActors|pushGraphFile",
+      "createLink|massLink|pushGraphFile"
+    ],
+    "argChecks": [
+      {
+        "anyOf": [
+          {
+            "tool": "pushGraphFile"
+          },
+          {
+            "tool": "massLink",
+            "mustContain": [
+              "\"layerId\""
+            ]
+          },
+          {
+            "tool": "createLink",
+            "mustContain": [
+              "\"layerId\""
+            ]
+          },
+          {
+            "tool": "manageLayerActors",
+            "mustContain": [
+              "\"type\":\"edge\"",
+              "laIdSource",
+              "laIdTarget"
+            ]
+          }
+        ]
+      }
     ],
     "liveOnly": true
   },

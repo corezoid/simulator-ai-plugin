@@ -21,10 +21,11 @@ type evalScenario struct {
 }
 
 type argCheck struct {
-	Tool           string   `json:"tool"`
-	MustContain    []string `json:"mustContain,omitempty"`
-	MustNotContain []string `json:"mustNotContain,omitempty"`
-	MustMatch      []string `json:"mustMatch,omitempty"`
+	Tool           string     `json:"tool"`
+	MustContain    []string   `json:"mustContain,omitempty"`
+	MustNotContain []string   `json:"mustNotContain,omitempty"`
+	MustMatch      []string   `json:"mustMatch,omitempty"`
+	AnyOf          []argCheck `json:"anyOf,omitempty"`
 }
 
 // knownToolNames is the full set of tool names the server registers: curated
@@ -90,6 +91,26 @@ func TestEvalScenariosReferenceRealTools(t *testing.T) {
 			}
 		}
 		for _, ac := range s.ArgChecks {
+			// An anyOf group: each alternative names a real tool that some
+			// `tools` entry allows. An alternative may be assertion-free — it
+			// then only requires that its tool was called (e.g. pushGraphFile).
+			if len(ac.AnyOf) > 0 {
+				if ac.Tool != "" || len(ac.MustContain)+len(ac.MustNotContain)+len(ac.MustMatch) > 0 {
+					t.Errorf("scenario %q: an anyOf argCheck must not also set tool/must* on itself", s.Name)
+				}
+				for _, alt := range ac.AnyOf {
+					if !known[alt.Tool] {
+						t.Errorf("scenario %q anyOf references unknown tool %q", s.Name, alt.Tool)
+					}
+					if !expected[alt.Tool] {
+						t.Errorf("scenario %q anyOf tool %q is not listed in tools", s.Name, alt.Tool)
+					}
+					if len(alt.AnyOf) > 0 {
+						t.Errorf("scenario %q: anyOf groups do not nest", s.Name)
+					}
+				}
+				continue
+			}
 			if !known[ac.Tool] {
 				t.Errorf("scenario %q argCheck references unknown tool %q", s.Name, ac.Tool)
 			}
