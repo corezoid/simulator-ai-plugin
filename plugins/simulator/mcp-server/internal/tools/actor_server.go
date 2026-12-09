@@ -21,6 +21,11 @@ type actorBinding struct {
 	// InjectItems: when true, sets actorId on every element of the body-root
 	// `items` array (used by addAttachments / removeAttachments).
 	InjectItems bool
+	// Drop: arg names that do not exist in actor mode — hidden from the schema
+	// and removed from the call's args. For an argument that would reach beyond
+	// the bound actor (createLink's layerId writes to a layer of the caller's
+	// choosing).
+	Drop []string
 }
 
 // actorBindings returns the per-tool binding spec for actor-scoped mode, keyed
@@ -51,6 +56,9 @@ func actorBindings() map[string]actorBinding {
 	for _, name := range []string{"createLink", "existLink"} {
 		m[name] = actorBinding{SetToActor: []string{"source"}}
 	}
+	// createLink's layerId would let an actor session write placements to any
+	// layer; the session is scoped to linking FROM this actor, nothing more.
+	m["createLink"] = actorBinding{SetToActor: []string{"source"}, Drop: []string{"layerId"}}
 	// (4) Visible in actor mode, no binding (free args from the model).
 	// readAttachment takes a fileName (from getActorAttachments on this actor),
 	// not an actor id, so it needs no binding — just keep it visible so the
@@ -119,9 +127,31 @@ func applyActorBinding(args map[string]any, actorID string, b actorBinding) {
 	for k, v := range b.SetFixed {
 		args[k] = v
 	}
+	for _, p := range b.Drop {
+		delete(args, p)
+	}
 	if b.InjectItems {
 		injectActorIntoItems(args, actorID)
 	}
+}
+
+// withoutParams returns a copy of op that does not declare the named params.
+func withoutParams(op Operation, names []string) Operation {
+	if len(names) == 0 {
+		return op
+	}
+	drop := make(map[string]bool, len(names))
+	for _, n := range names {
+		drop[n] = true
+	}
+	local := op
+	local.Params = make([]Param, 0, len(op.Params))
+	for _, p := range op.Params {
+		if !drop[p.Name] {
+			local.Params = append(local.Params, p)
+		}
+	}
+	return local
 }
 
 // rewriteItemsDesc returns a copy of op with the body-root `items` description
@@ -161,11 +191,22 @@ func BuildActorScoped(s *server.MCPServer, c *apiclient.Client, actorID string) 
 		for k, v := range b.SetFixed {
 			bound[k] = v
 		}
-		local := op
+		local := withoutParams(op, b.Drop)
 		var rewrite func(map[string]any)
 		if b.InjectItems {
-			local = rewriteItemsDesc(op)
+			local = rewriteItemsDesc(local)
 			rewrite = func(args map[string]any) { injectActorIntoItems(args, actorID) }
+		}
+		if dropped := b.Drop; len(dropped) > 0 {
+			inner := rewrite
+			rewrite = func(args map[string]any) {
+				for _, p := range dropped {
+					delete(args, p)
+				}
+				if inner != nil {
+					inner(args)
+				}
+			}
 		}
 		s.AddTool(mcp.NewTool(local.Name, toolOptions(local, bound)...), makeHandlerRewrite(c, local, bound, rewrite))
 	}
@@ -219,8 +260,11 @@ func ActorToolFilter(ctx context.Context, list []mcp.Tool) []mcp.Tool {
 // supply). The items property's description is also rewritten for the
 // InjectItems case so it stops asking for actorId.
 func stripActorBoundFromSchema(t mcp.Tool, b actorBinding) mcp.Tool {
-	hide := make(map[string]bool, len(b.SetToActor)+len(b.SetFixed))
+	hide := make(map[string]bool, len(b.SetToActor)+len(b.SetFixed)+len(b.Drop))
 	for _, p := range b.SetToActor {
+		hide[p] = true
+	}
+	for _, p := range b.Drop {
 		hide[p] = true
 	}
 	for k := range b.SetFixed {
