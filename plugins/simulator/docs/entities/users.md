@@ -7,7 +7,8 @@ mistake:
 
 | You want to… | Work with… | How |
 |---|---|---|
-| **Share / grant access** to an actor, account, form, layer, … | the **`user`** (by `userId`) | `saveAccessRules(... data:{userId})` |
+| **Share / grant access** to an actor, account, form, … | the **`user`** (by `userId`) | `saveAccessRules(... data:{userId})` |
+| **Share a graph or a layer** with what is placed on it | the **`user`** (by `userId`) | `shareGraph(rootId, userId, privs)` — see [`access.md`](access.md) |
 | **Add a participant** to a chat / task / approval | the **`user`** (by `userId`) | access-rule member `userId` (chat participants, task `execute`/`sign`/`ds`) |
 | **Run a transaction / transfer**, read or create **accounts**, place the person **on the graph** | the user's **twin actor** (by `actorId`) | `getSystemActor` → then `getAccounts` / `createTransfer` / `manageLayerActors` |
 

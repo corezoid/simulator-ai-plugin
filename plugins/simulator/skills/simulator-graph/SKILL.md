@@ -746,6 +746,7 @@ createAccountName(name="Balance", abbreviation="BAL")
 - **`pullGraphFile` → edit → `pushGraphFile`** is the standard edit cycle for existing layers.
 - `laId` ≠ `actorId`. The file workflow handles laId management automatically.
 - Space actors ~200–300 px apart; use the layout algorithm for coordinates.
+- **To share a graph or a layer with someone, use `shareGraph`** (skill `simulator-access`) once the graph is built — not `saveAccessRules` per node.
 - **To place a user/person on the graph, use their twin actor** — resolve it with
   `getSystemActor(objType="user", objId=<userId>)` and place that `actorId`. A bare `userId`
   is not a graph node. (See `$CLAUDE_PLUGIN_ROOT/docs/entities/users.md`.)

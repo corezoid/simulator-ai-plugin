@@ -2,9 +2,11 @@
 name: simulator-access
 description: >
   Simulator.Company access-control specialist — who can view/modify/remove/sign/execute an
-  object (actor, form, account, template, tree layer). Use when the user wants to share or
-  unshare an object, grant or revoke permissions, list who has access, or bulk-share. Activate
-  when the user says "share this with", "give access to", "grant permission", "revoke access",
+  object (actor, form, account, template), and sharing a whole graph or layer with everything
+  placed on it. Use when the user wants to share or unshare an object or a graph, grant or
+  revoke permissions, or list who has access. Activate
+  when the user says "share this with", "share the graph with", "поділись графом",
+  "розшар граф", "поделись графом", "расшарь граф", "give access to", "grant permission", "revoke access",
   "who can see/edit this", "set permissions", "make read-only", "поділись з", "надай доступ",
   "забери доступ", "хто має доступ", "права доступу", "дай доступ", "открой доступ",
   "отзови доступ", "кто имеет доступ", "права доступа". Also activate when a tool fails because
@@ -14,10 +16,22 @@ description: >
   own data use the domain skill (`simulator-actors` / `simulator-forms` / `simulator-finance`).
 ---
 
-> **Curated tool names (v2 server):** `getAccessRules`, `saveAccessRules`,
+> **Curated tool names (v2 server):** `shareGraph`, `getAccessRules`, `saveAccessRules`,
 > `getTemplateActorsAccess`, `saveTemplateActorsAccess`, `getTreeLayerAccess`,
 > `saveTreeLayerAccess`, `bulkSaveAccessRules`, `bulkSaveAccountPairsAccessRules`,
 > `requestAccess`. Call them by these exact names.
+
+> **Three rules before any grant.**
+> 1. **A graph or a layer is shared with `shareGraph`** — it shows what will happen first and
+>    asks the user itself when other people would be e-mailed.
+>    Never `bulkSaveAccessRules`, never a loop of `saveAccessRules` over the nodes.
+> 2. **Every changed actor that someone else owns e-mails its owner** ("Access changed:
+>    \<title\>"). `notify=false` does **not** stop that e-mail. This holds for any access
+>    change on an actor — single, bulk, or a graph/layer cascade. Only `shareGraph` counts them
+>    and asks the user. Before any other change that touches actors owned by other people,
+>    tell the user how many owners will be e-mailed and ask; never loop or bulk over many
+>    such actors without their explicit OK.
+> 3. **Never grant to a group without asking the user** — a group rule reaches every member.
 
 # Simulator.Company Access-Control Specialist
 
@@ -40,11 +54,39 @@ return a **`taskId`**.
     of that stage. On `update` of an actor's own access, resend `reactionOrders` to keep the
     sequence — omitting it clears the stored order. A graph/layer cascade never touches
     `sign`/`ds`/`execute` or their orders on the actors inside.
-- **recursive** (default **true**) — cascade to child objects. Set **false** to apply to this object only.
-- **notify** (default **true**) — send access-change notifications. Set **false** to apply quietly.
+- **notify** (default **true**) — controls only the **grantee's** notification about the object
+  named in the call (for a task/event actor, the e-mail telling them about it). Pass
+  **`notify=false`** unless the user asked to notify the grantee. It does **not** control the
+  owner e-mail described below.
+- **recursive** — accepted by the API, but the worker that applies the rule does not read it.
+  `recursive=false` does **not** keep a share on one object: see the cascade below. Do not use
+  it and do not promise the user "this object only" for a graph or a layer.
 
-> `recursive`/`notify` default to true; the tools send an explicit `false` when you set it, so an
-> opt-out is honoured. "Grant but don't cascade to children" ⇒ `recursive=false`.
+### What a save really does
+
+- **It cascades from a graph or a layer, always.** A rule saved on a **Graphs root** is copied
+  to its layers and to every actor placed on them; a rule on a **layer actor** is copied to the
+  actors placed on it. On any other object there is nothing to cascade to (the grantee also
+  gets view on the actor's form template).
+- **It is a snapshot.** Actors placed on the layer later get nothing (the one exception:
+  default-form actors get view-only when they are placed).
+- **It skips silently.** Unless you are the workspace owner, a node you hold no rule on is
+  passed over, and privileges are clipped to your own. No error, no count of skipped nodes.
+- **It never reaches** the contents of a layer or graph placed as a node, actors linked to the
+  root that are not layers, accounts, or attachments — and it never grants
+  `sign`/`ds`/`execute`.
+- **It e-mails owners.** For every actor whose rules actually changed and whose owner is not
+  the caller, the owner gets one "Access changed: \<title\>" e-mail. No request flag turns it
+  off (only the owner's own notification settings do). One share of a graph with 400 actors
+  owned by a colleague is 400 e-mails to that colleague. Saving a rule that is already in place
+  changes nothing and sends nothing.
+- **It is asynchronous.** The reply's `taskId` cannot be polled — `getTaskStatus` serves
+  export/import tasks only. Confirm a save by reading the rules back (`getAccessRules`), not by
+  assuming.
+
+Source of these facts: the backend code (access-rules worker and e-mail helper). The
+behaviour of `saveTreeLayerAccess` and the exact e-mail counts have not been confirmed on a
+live system — see `$CLAUDE_PLUGIN_ROOT/docs/entities/access.md` for what is verified and how.
 
 ## Workspace context
 
@@ -90,13 +132,107 @@ saveAccessRules(objType="account", objId="<account id>", rules=[
   { "action": "delete", "data": { "groupId": 88 } }
 ])
 
-# Apply to this object only (don't cascade) and stay quiet:
-saveAccessRules(objType="actor", objId="<UUID>", recursive=false, notify=false, rules=[ … ])
+# Do not notify the grantee (the default for anything the user did not ask to announce):
+saveAccessRules(objType="actor", objId="<UUID>", notify=false, rules=[ … ])
 ```
 
-`saveTemplateActorsAccess(objId=<form-template id>, rules=[…])` and
-`saveTreeLayerAccess(objId=<layer id>, rules=[…])` take the same `rules` shape for the
-template-actor and tree-layer scopes.
+Before a `saveAccessRules` on an **actor you do not own**, say so to the user: its owner gets
+one "Access changed" e-mail. One actor is fine once the user knows; several actors of the same
+owner in a row is not — ask first, and never loop.
+
+`saveTemplateActorsAccess(objId=<form-template id>, rules=[…])` takes the same `rules` shape
+for the actors of a form template. It writes one rule on the form and sends no owner e-mail.
+
+`saveTreeLayerAccess` is **not** a way to share a layer: the worker that applies access rules
+has no handler for the tree-layer object type, so its task is expected to fail and grant
+nothing (read from the backend code, not yet confirmed live). Use `shareGraph`.
+
+---
+
+## Share a graph with its contents
+
+"Share graph G with user N" means the recipient can open the graph **and see its nodes**. A
+rule on the graph actor alone does not guarantee that: nodes the cascade skipped show up as
+grey "Access Denied" placeholders. Use **`shareGraph`**.
+
+**How it behaves:** `shareGraph` first shows what will happen. If sharing would e-mail other
+people (the owners of actors in the graph), the user is asked to confirm; otherwise it just
+shares.
+
+```
+# 1. Dry run (default) — reads only, changes nothing, returns a confirmToken:
+shareGraph(rootId="<Graphs root UUID or layer UUID>", userId=4210,
+           privs={ "view": true, "modify": false, "remove": false })
+
+# 2. Apply — same arguments plus the token from step 1:
+shareGraph(rootId="<same>", userId=4210,
+           privs={ "view": true, "modify": false, "remove": false },
+           confirm=true, confirmToken="<from the dry run>")
+```
+
+**a. Finish building first.** A share is a snapshot. Place every actor and layer, then share.
+
+**b. Dry run and tell the user what it says.**
+- `expectedOwnerEmails` — who would receive how many "Access changed" e-mails (`byOwner`,
+  `total`). Say it in plain words before applying.
+- `predictedSkipped` — nodes you have no access to; the backend will pass over them.
+- `notReached` — nested layers/graphs placed as nodes and non-layer actors linked to the root.
+- `wouldRefuse` / `refusalReason` — the share cannot be applied as asked (see below).
+
+**c. Apply with the token.**
+- **Nobody would be e-mailed** → it shares straight away.
+- **Someone would be e-mailed** → the client shows the user a confirmation prompt listing
+  every owner and count. Only the user's own "yes" there proceeds. If they decline, stop —
+  do not retry and do not share another way.
+- **The client cannot show prompts** → the share is refused. Report the counts to the user
+  and tell them it has to be done by a person in the Simulator web UI (or from a client that
+  supports confirmation prompts). There is no argument that gets past this; do not look for
+  one, and do not fall back to `saveAccessRules` / `bulkSaveAccessRules` — they send the same
+  e-mails without asking anyone.
+
+**d. Other refusals — report them, do not work around them.**
+- *Part of the graph could not be read* (`incomplete`) — the e-mail count cannot be
+  established.
+- *The share would reduce access the grantee already holds* (`predictedDowngrades`) — the
+  backend clips a share to your own privileges on each object, and `shareGraph` only grants.
+  Leave it to someone with full access to those objects. (`possibleReductions` is only a
+  notice: the grantee holds more than requested there and is lowered to the request unless
+  they manage the workspace — say so to the user.)
+- *Group grantee* — ask the user, then pass `allowGroup=true`.
+- *The token does not match / expired* — the graph changed since the dry run or 10 minutes
+  passed. The reply is a fresh dry run: read it to the user again and use its token.
+
+**e. One call.** An applied share saves a single rule on the root with `notify=false`. Do not
+add `bulkSaveAccessRules` or per-node `saveAccessRules` "to be sure".
+
+**f. Report coverage.** The tool waits a short time for the cascade and reads every object
+back: `coveredCount`, `partial` (privileges clipped to yours), `notCovered` (skipped or not
+yet applied), plus `notReached` and `neverCovered`. Tell the user what is **not** shared, by
+title — do not report "shared" when `notCovered` is non-empty. `timedOut: true` means the
+share is made and the cascade is still running on the server: run a dry run a minute later
+to read how far it got; never send the share again.
+
+**g. After adding actors, share again** (dry run, then apply). Objects that already carry
+the rule are not rewritten and send nothing; only the new ones count. (If the result says
+`grantee.role: "unknown"`, the count is cautious and may include objects that will not
+change.)
+
+**h. `sign` / `ds` / `execute` are per-actor.** `shareGraph` rejects them. Grant them on the
+specific actor with `saveAccessRules` (see `simulator-tasks`).
+
+**Not covered by any graph share:** accounts (share with
+`saveAccessRules(objType="account")`), attachments, the contents of a nested layer/graph (run
+`shareGraph` on that layer too), nodes owned by people who never shared them with you (their
+owner has to share them).
+
+**Any other access change on a graph or layer actor cascades the same way** — an update or
+a delete (unsharing) on the root rewrites the rule on every placed actor and e-mails their
+owners exactly as a share does. `shareGraph` only grants, and the other access tools neither
+count those e-mails nor ask anyone. So before such a change: run a `shareGraph` dry run on the
+root to see who owns what, tell the user how many owners will be e-mailed, and go ahead only
+on their explicit OK.
+
+The evidence behind each statement: `$CLAUDE_PLUGIN_ROOT/docs/entities/access.md`.
 
 ### Actors access of a system form (Events, Graphs, Layers, …)
 
@@ -126,20 +262,37 @@ saveTemplateActorsAccess(objId="12", rules=[
 ])
 ```
 
-## Bulk
+## Bulk tools — ask first
 
-`bulkSaveAccessRules` checks every item as its own call would (a `templateActors` item of a
-system form follows the rules above) and validates all items before saving any: one invalid item
-fails the whole call and nothing is applied.
+Neither bulk tool has a `notify` parameter: notifications are always on. Treat both as
+exceptional, not as the way to share "many things".
+
+**`bulkSaveAccessRules`** (≤50 items). Every item is its own asynchronous task with its own
+cascade, and every changed actor owned by someone else e-mails its owner — 50 actors of one
+owner is 50 e-mails.
+
+- **Never** for a graph or a layer (`shareGraph`), and never for actors owned by other people
+  until you have read their owners (`getActor(filter="id,title,ownerId")`), told the user how
+  many e-mails each owner will get, and received an explicit yes.
+- Reasonable for forms, accounts, templates, and actors the caller owns (no owner e-mail).
+- It checks every item as its own call would (a `templateActors` item of a system form follows
+  the rules above) and validates all items before saving any: one invalid item fails the whole
+  call and nothing is applied.
 
 ```
-# Many objects at once (≤50), each with its own rules:
 bulkSaveAccessRules(items=[
   { "objType": "form", "objId": "42", "rules": [ … ] },
-  { "objType": "actor", "objId": "<UUID>", "rules": [ … ] }
+  { "objType": "actor", "objId": "<UUID of an actor you own>", "rules": [ … ] }
 ])
+```
 
-# Share a whole account-name category across the workspace (every account named <prefix>_*):
+**`bulkSaveAccountPairsAccessRules`** changes every account named `<prefix>_*` across the
+workspace that the caller can modify. The number of accounts is not known in advance and the
+reply is just `"ok"` — no count, no list of failures. State the scope to the user and get an
+explicit yes; afterwards spot-check with `getAccessRules(objType="account")`. It shares
+accounts only, not the actors that hold them.
+
+```
 bulkSaveAccountPairsAccessRules(accId="ws_xxx", items=[
   { "objId": "<account-name id prefix>", "rules": [ … ] }
 ])
@@ -177,11 +330,13 @@ requestAccess(objType="actor", objId="<actor UUID>", modify=true)   # request vi
 
 ## Tips
 
-- A save returns a **`taskId`** (applied async); the change may take a moment to fully propagate.
+- **Graph or layer → `shareGraph`** (dry run, tell the user the e-mail count, then `confirm=true` with the `confirmToken`).
+- A save returns a **`taskId`** (applied async) that cannot be polled; read the rules back with `getAccessRules` to confirm.
 - Identify the grantee by **exactly one** of `userId` / `saId` / `groupId`.
 - `privs.view/modify/remove` are required; `sign`/`ds`/`execute` optional. Setting any privilege implies `view`.
 - `reactionOrders` is optional — a single executor needs only `execute:true`.
-- `recursive=false` ⇒ this object only; `notify=false` ⇒ no notifications (both honoured).
+- Pass `notify=false` by default. It silences the grantee's notification only — the owner of each changed actor is still e-mailed. `recursive` has no effect.
+- More than one e-mail to the same owner, or any group grantee ⇒ ask the user first.
 - **Blocked by access?** Use `requestAccess(objType, objId)` — it asks the owner (doesn't grant); approval is needed before retrying. It's the one access tool callable without `view`.
 - Use `action:"delete"` (grantee id only) to revoke; `create`/`update` to grant or change.
 - Resolve user/group ids first (don't guess) — grantees must belong to the workspace or the rule is rejected.

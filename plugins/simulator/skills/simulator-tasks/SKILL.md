@@ -192,8 +192,9 @@ they can):
   `action:"delete"` (grantee id only) to remove someone.
 - **Assign to a group.** Use `groupId` instead of `userId` in the rule (resolve it with
   `getUser(type="group")`).
-- **Many tasks at once.** Create each Events actor, then `bulkSaveAccessRules` (≤50
-  objects) to assign roles across all of them in one call.
+- **Many tasks at once.** Create each Events actor, then assign its roles with one
+  `saveAccessRules` per task. `bulkSaveAccessRules` has no `notify` switch — every assignee is
+  notified for every task — so ask the user before using it (see `simulator-access`).
 - **Find a person's tasks.** `filterActors(formId=<EventsFormId>, q="chatType=",
   members="<userId>:execute")` — Events actors with an empty chatType where that user
   has the execute role. (Use `q="chatType="` to exclude chats.)
