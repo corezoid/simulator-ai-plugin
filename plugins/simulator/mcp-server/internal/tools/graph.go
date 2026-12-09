@@ -106,7 +106,8 @@ var graphOps = []Operation{
 		Name: "createLink", Method: "POST", Path: "/actors/link/{accId}",
 		Summary: "Create a directed link (edge) between two actors. A link is a relation only: it is NOT drawn " +
 			"on any layer until it is placed there — pass layerId to also draw it on that layer (both actors must " +
-			"already be placed on it), or place it later with manageLayerActors. Defaults to the " +
+			"already be placed on it), or place it later with manageLayerActors. The result always carries " +
+			"`placement.placed` (false + the reason when the link is not drawn). Defaults to the " +
 			"workspace's hierarchy link type — omit edgeTypeId for normal actor links. " +
 			"An existing link between the two actors is returned instead of duplicated. If a " +
 			"placeholder \"hole\" link is what exists there, a plain call (no hole, no linkedActorId) " +
@@ -116,7 +117,7 @@ var graphOps = []Operation{
 		Finish:  finishCreateLink,
 		Params: []Param{
 			{Name: "accId", In: InPath, Type: "string", Required: true, Desc: "Workspace id. Defaults to the configured workspace if omitted."},
-			{Name: "layerId", In: InLocal, Type: "string", Desc: linkLayerIDDesc + " The result then gains `layerId` and `placement: {edgeId, source, target, placed, reason, laIdSource?, laIdTarget?}`."},
+			{Name: "layerId", In: InLocal, Type: "string", Desc: linkLayerIDDesc + " The result always has `placement: {edgeId, source, target, placed, reason, laIdSource?, laIdTarget?}` next to `data`; without layerId it is placed:false."},
 			{Name: "source", In: InBody, Type: "string", Required: true, Desc: "Source actor UUID."},
 			{Name: "target", In: InBody, Type: "string", Required: true, Desc: "Target actor UUID."},
 			{Name: "edgeTypeId", In: InBody, Type: "number", Desc: "Edge type id. Defaults to the workspace's hierarchy link type if omitted — omit it for normal actor links; pass it only to use a different edge type (see getEdgeTypes)."},
@@ -132,12 +133,12 @@ var graphOps = []Operation{
 	{
 		Name: "massLink", Method: "POST", Path: "/actors/mass_links/{accId}",
 		Summary: "Create up to 50 links in one call. Pass an array of {source, target, edgeTypeId?, name?, weight?, curveStyle?, linkedActorId?, pinned?} edge objects. edgeTypeId defaults to the workspace's hierarchy link type per object when omitted. " +
-			"Links are relations only: they are NOT drawn on any layer until placed there — pass layerId to also draw them on that layer (the actors must already be placed on it), or place them later with manageLayerActors.",
+			"Links are relations only: they are NOT drawn on any layer until placed there — pass layerId to also draw them on that layer (the actors must already be placed on it), or place them later with manageLayerActors. The result always carries `placements` (one per link), `placedCount` and `notPlacedCount`.",
 		Resolve: resolveMassLink,
 		Finish:  finishMassLink,
 		Params: []Param{
 			{Name: "accId", In: InPath, Type: "string", Required: true, Desc: "Workspace id. Defaults to the configured workspace if omitted."},
-			{Name: "layerId", In: InLocal, Type: "string", Desc: linkLayerIDDesc + " The result then gains `layerId`, `placements: [{edgeId, source, target, placed, reason, laIdSource?, laIdTarget?}]` (one per link, in order), `placedCount` and `notPlacedCount` — check that notPlacedCount is 0."},
+			{Name: "layerId", In: InLocal, Type: "string", Desc: linkLayerIDDesc + " The result always has `placements: [{edgeId, source, target, placed, reason, laIdSource?, laIdTarget?}]` (one per link, in order), `placedCount` and `notPlacedCount` next to `data` — with layerId check that notPlacedCount is 0; without it every link is placed:false."},
 			{Name: "links", In: InBodyRoot, Type: "array", Required: true, Desc: "Array of edge objects: {source, target, edgeTypeId?, name?, weight?, curveStyle?, linkedActorId?, pinned?} (max 50). Omit edgeTypeId for normal actor links — it defaults to the workspace's hierarchy link type; set it only for a different edge type (see getEdgeTypes)."},
 			{Name: "forceDirection", In: InQuery, Type: "boolean", Desc: "Force edge directions."},
 		},
@@ -224,16 +225,17 @@ var graphOps = []Operation{
 	{
 		Name: "manageLayerActors", Method: "POST", Path: "/graph_layers/actors/{actorId}",
 		Summary: "Place or remove nodes/edges on a layer. Pass an array of {action: create|delete, data: {id, type: node|edge, position?}} items. " +
-			"Order matters: place NODES first (the response `data.nodesMap` gives each node's laId), then place EDGES in a second call. " +
-			"An edge is drawn only when its placement carries BOTH laIdSource and laIdTarget (the laIds of its two nodes on this layer) — the backend accepts an edge without them but never renders it. " +
-			"If you omit them the tool resolves them from the layer when each endpoint actor is placed exactly once, and otherwise rejects the call saying what to pass. " +
+			"An edge is drawn only when its placement carries BOTH laIdSource and laIdTarget (the laIds of its two nodes on this layer; a node's laId is in the response `data.nodesMap` of its placement) — the backend accepts an edge without them, but such an edge is not drawn when the layer is opened in the editor (verified in the editor). " +
+			"If you omit them the tool fills them in: from the layer when the endpoint actor is placed exactly once, or — when nodes and the edges between them come in one call — by placing the nodes first and the edges right after, returning one merged `data.nodesMap` + `data.edgesMap`. It rejects the call, saying what to pass, only when an endpoint is not on the layer or is placed more than once. " +
 			"An edge placement may also carry a line style — see `items`. A NODE placement can render the actor's `description` as a borderless text label instead of a node circle via `data.layerSettings:{isTextNode:true, textNodeScale:1.5, textWidth:300, textHeight:50}` — size the box to the text (≈16·scale px/char) or it wraps and breaks; see the simulator-graph skill.",
-		Resolve: resolveEdgePlacementLaIDs,
+		Resolve: resolveManageLayer,
+		Finish:  finishManageLayer,
+		Fail:    failManageLayer,
 		Params: []Param{
 			{Name: "actorId", In: InPath, Type: "string", Required: true, Desc: "Layer actor UUID."},
 			{Name: "items", In: InBodyRoot, Type: "array", Required: true, Desc: "Array of {action, data:{id, type, position?, laIdSource?, laIdTarget?}} actions. " +
 				"For a NODE create, `id` is the actor UUID and `position:{x,y}` its place; the response nodesMap returns its laId. " +
-				"For an EDGE create, `id` is the edge (link) UUID and `laIdSource` / `laIdTarget` are the laIds of the source / target actor's node on THIS layer — required for the edge to be drawn; an omitted one is resolved automatically only when that actor is placed exactly once and is not being placed by this same call. " +
+				"For an EDGE create, `id` is the edge (link) UUID and `laIdSource` / `laIdTarget` are the laIds of the source / target actor's node on THIS layer — required for the edge to be drawn; an omitted one is resolved automatically when that actor is placed exactly once on the layer or is placed by this same call. An existing placement of the same edge that has no laIds (never drawn) is removed in the same request. " +
 				"For an EDGE (type:\"edge\"), data also accepts `layerSettings:{lineStyle:\"solid\"|\"dashed\"|\"dotted\", curveStyle:\"curved\"|\"rounded\"|\"roundedDownward\"|\"straight\", color:\"#RRGGBB\" (6-digit hex only — no #abc shorthand, no alpha), width:2 (integer ≥ 1), routingPoints:[{w:number, d:number}] (manual-routing waypoints)}` to style the line (omit → solid). " +
 				"To CHANGE an existing edge's style, delete its placement and create it again with the new lineStyle — re-creating without deleting first adds a duplicate edge placement."},
 			{Name: "withNum", In: InQuery, Type: "boolean", Desc: "Return counts in the response."},

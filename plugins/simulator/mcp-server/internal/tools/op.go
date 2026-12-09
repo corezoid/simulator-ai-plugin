@@ -90,9 +90,15 @@ type Operation struct {
 	// ones included). It is for a follow-up the operation owes the caller — e.g.
 	// createLink drawing the new edge on a layer. The primary request has already
 	// taken effect, so Finish cannot fail the call: a follow-up problem is
-	// reported inside the returned body. Return resp unchanged to stay
-	// byte-compatible with a plain call.
+	// reported inside the returned body. Fields the response already has must be
+	// carried over untouched.
 	Finish func(ctx context.Context, args map[string]any, c *apiclient.Client, resp []byte) []byte
+
+	// Fail, if set, may rewrite the error of a FAILED request before it is
+	// reported. It exists for an operation whose Resolve already changed
+	// something on the backend (manageLayerActors placing nodes ahead of their
+	// edges): the bare HTTP error would read as if nothing had been applied.
+	Fail func(args map[string]any, err error) error
 }
 
 // fieldFilterParam returns the standard `filter` query parameter for read
@@ -313,6 +319,9 @@ func makeHandlerCtxAware(c *apiclient.Client, op Operation, adjust func(context.
 		}
 
 		resp, err := c.Do(ctx, op.Method, path, query, reqBody)
+		if err != nil && op.Fail != nil {
+			err = op.Fail(args, err)
+		}
 		if err != nil {
 			return mcp.NewToolResultError(fmt.Sprintf("[Error] %s: %v", op.Name, err)), nil
 		}
