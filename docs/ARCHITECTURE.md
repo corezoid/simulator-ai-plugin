@@ -192,6 +192,13 @@ arguments → path/query/body → one `apiclient.Do` call. The per-domain files
 declare a slice of `Operation`s; `build.go` registers them all plus the `set-environment` /
 `login` / `set-workspace` helpers.
 
+An `Operation` stays one HTTP call, with two optional hooks around it: `Resolve` runs before the
+request and may rewrite or reject the arguments (name → id lookups, guards, `manageLayerActors`
+filling an edge's laIds), and `Finish` runs after a successful request and may extend the answer
+with a follow-up the tool owes the caller (`createLink` / `massLink` drawing the new edge when
+`layerId` is given). Plugin-only arguments such as that `layerId` are declared `In: InLocal`:
+they are consumed by the hooks and never sent to the API, so the drift gate is unaffected.
+
 Conventions baked into the registry:
 
 - `accId` path/query params default to the active workspace when omitted;
@@ -256,7 +263,7 @@ backend operation, with typed parameters:
 | Counters      | `saveCounters` `setCounters` `getCounters` |
 | Access rules  | `getAccessRules` `saveAccessRules` `getTemplateActorsAccess` `saveTemplateActorsAccess` `getTreeLayerAccess` `saveTreeLayerAccess` `bulkSaveAccessRules` `bulkSaveAccountPairsAccessRules` `requestAccess` |
 | Transactions  | `createTransaction` `finalizeTransaction` `atomCreateTransaction` `getTransactions` `getAccountTransactions` `getTransactionByRef` `createTransfer` `createTransferTwoStep` `getTransfer` `getTransferByRef` `filterTransfers` |
-| Graph (links) | `createLink` `massLink` `getEdge` `updateEdge` `deleteEdge` `existLink` `deleteEdgesByNodes` `getEdgeTypes` `getLayerActors` `getLayerActorsPaginated` `getRelatedActors` `getLinkedActors` `getActorLinks` `manageLayerActors` `moveActors` `existLayerElement` `cleanGraphLayer` `layerStats` |
+| Graph (links) | `createLink` `massLink` `getEdge` `updateEdge` `deleteEdge` `existLink` `deleteEdgesByNodes` `getEdgeTypes` `getLayerActors` `getLayerActorsPaginated` `getRelatedActors` `getLinkedActors` `getActorLinks` `manageLayerActors` `moveActors` `existLayerElement` `cleanGraphLayer` `layerStats` — a link is not drawn until placed: `createLink` / `massLink` take an optional plugin-side `layerId` that also places each edge on that layer with both node laIds and reports `placed` + `reason` per link; `manageLayerActors` never forwards an edge placement without `laIdSource` / `laIdTarget` (resolves them from the layer, or rejects the call) |
 | Reactions     | `createReaction` `updateReaction` `deleteReaction` `getReactions` `getReactionsStats` `markReactionsRead` `getPinnedReactions` `togglePinnedReaction` |
 | Attachments   | `getAttachments` `getActorAttachments` `addAttachments` `updateAttachment` `removeAttachments` `uploadBase64` `readAttachment` (local, not an `Operation` — `download.go`): download a file by its storage `fileName` (via the PAPI `/download/{fileName}` route) and return its content for the model to read — textual files inline, images as a viewable image block, PDFs/other binary as an embedded resource. Exposed in **both** workspace and actor mode (see `actorBindings`) so a reaction-triggered agent can read files attached to its reaction. |
 | Search        | `searchAll` (global text/semantic search across actors & users)                        |
@@ -276,7 +283,7 @@ ported from the original implementation:
 | Tool                     | Source                   | Purpose                                                              |
 |--------------------------|--------------------------|----------------------------------------------------------------------|
 | `pullGraphFile`          | `sync_graph.go`          | Export a layer's actors + edges to `<layerId>.yaml`                  |
-| `pushGraphFile`          | `sync_graph.go` / `push_graph.go` | Diff a local YAML against the layer and create/update/delete |
+| `pushGraphFile`          | `graph/sync.go` / `graph/push.go` | Diff a local YAML against the layer and create/update/delete. Node laIds come from the manage response `nodesMap` (paginated re-read only as fallback); every edge is placed with both laIds, and a linked-but-not-drawn edge, an actors-only file or an unknown top-level key (`links:`) is reported in `warnings` |
 | `exportGraph` / `importGraph` | `tasks.go`          | Create an async export/import task against the pong-server task API (actors/forms/whole workspace ↔ `.graph` archive), mirroring the UI Export/Import buttons |
 | `uploadGraphFile`        | `tasks.go`               | Upload a `.graph` archive (base64 or public URL, capped at 100 MiB) to workspace storage; returns the storage `fileName` for `importGraph` |
 | `getTaskStatus`          | `tasks.go`               | Poll an export/import task by id; unwraps the pong-server `details` TEXT blob into structured JSON and, for completed exports, adds a ready-to-use `downloadUrl` |

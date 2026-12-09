@@ -299,7 +299,7 @@ the actor/node items.)
 | Counters      | `saveCounters` `setCounters` `getCounters` |
 | Access rules  | `getAccessRules` `saveAccessRules` `getTemplateActorsAccess` `saveTemplateActorsAccess` `getTreeLayerAccess` `saveTreeLayerAccess` `bulkSaveAccessRules` `bulkSaveAccountPairsAccessRules` `requestAccess` |
 | Transactions  | `createTransaction` `finalizeTransaction` `atomCreateTransaction` `getTransactions` `getAccountTransactions` `getTransactionByRef` `createTransfer` `createTransferTwoStep` `getTransfer` `getTransferByRef` `filterTransfers` |
-| Graph (links) | `createLink` `massLink` `getEdge` `updateEdge` `deleteEdge` `existLink` `deleteEdgesByNodes` `getEdgeTypes` `getLayerActors` `getLayerActorsPaginated` `getRelatedActors` `getLinkedActors` `getActorLinks` `manageLayerActors` `moveActors` `existLayerElement` `cleanGraphLayer` `layerStats` |
+| Graph (links) | `createLink` `massLink` `getEdge` `updateEdge` `deleteEdge` `existLink` `deleteEdgesByNodes` `getEdgeTypes` `getLayerActors` `getLayerActorsPaginated` `getRelatedActors` `getLinkedActors` `getActorLinks` `manageLayerActors` `moveActors` `existLayerElement` `cleanGraphLayer` `layerStats` — a link is not drawn until placed: `createLink` / `massLink` take an optional plugin-side `layerId` that also places each edge on that layer with both node laIds and reports `placed` + `reason` per link; `manageLayerActors` never forwards an edge placement without `laIdSource` / `laIdTarget` (resolves them from the layer, or rejects the call) |
 | Reactions     | `createReaction` `updateReaction` `deleteReaction` `getReactions` `getReactionsStats` `markReactionsRead` `getPinnedReactions` `togglePinnedReaction` |
 | Attachments   | `getAttachments` `getActorAttachments` `addAttachments` `updateAttachment` `removeAttachments` `uploadBase64` `readAttachment` (download & read a file's content — text inline, images as a viewable block, PDFs/binary as an embedded resource) |
 | Search        | `searchAll` (global text/semantic search across actors & users)                        |
@@ -317,7 +317,7 @@ the actor/node items.)
 | Tool                     | Description                                                                                          |
 |--------------------------|------------------------------------------------------------------------------------------------------|
 | `pullGraphFile`          | Fetch all actors and edges from a layer and write them to `<layerId>.yaml` in the working directory  |
-| `pushGraphFile`          | Read `<layerId>.yaml` and sync it with the server layer: create / update / remove to match the file  |
+| `pushGraphFile`          | Read `<layerId>.yaml` and sync it with the server layer: create / update / remove to match the file. Edges are linked **and** drawn; `warnings` + `edges.notPlaced` report any edge that could not be drawn, a file with actors but no edges, and unknown keys (`links:`) |
 | `exportGraph` / `importGraph` | Export actors (by UUID, form, or whole workspace) to a `.graph` archive, or import one back — same as the UI Export/Import buttons. Async; poll with `getTaskStatus` |
 | `uploadGraphFile`        | Upload a `.graph` archive (base64 or public URL) to workspace storage, returning the `fileName` for `importGraph` |
 | `getTaskStatus`          | Poll an `exportGraph` / `importGraph` task; completed exports include a ready-to-share `downloadUrl` |

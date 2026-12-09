@@ -10,6 +10,15 @@
   that a page sends one `/send` at a time.
 
 ### Fixed
+- Edges built through MCP are now drawn on the layer instead of being silently lost: `createLink` /
+  `massLink` take an optional `layerId` that places each new edge with both node laIds and report
+  `placed` + `reason` per link; `manageLayerActors` resolves a missing `laIdSource` / `laIdTarget`
+  or rejects the call (an edge stored without them is never rendered); `pushGraphFile` takes node
+  laIds from the placement response, lists every linked-but-not-drawn edge in `warnings`
+  (`edges.notPlaced`), warns on a file with actors and no edges, and no longer deletes a layer's
+  edges when the edge list is under an unknown key such as `links:`. `createActor`'s
+  `contextLayerId` is documented as what it is (title numbering, not placement), and the
+  graph-building recipes in the skills are corrected.
 - `pushSmartForm` rejected page configs that use components and keys added to the renderer since
   June (`extra.ignoreFormValidity` on a button, the `progressBar` class, the `extra` keys of the
   `graph`/`reactions` widgets, `table.extra.showScrollToTop`): the bundled CDU swagger is refreshed
