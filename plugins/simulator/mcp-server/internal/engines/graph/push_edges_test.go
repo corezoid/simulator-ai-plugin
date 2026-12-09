@@ -360,6 +360,11 @@ func TestPushGraphUnknownKeyKeepsLayerEdges(t *testing.T) {
 			if tc.wantWarning != "" && !hasWarning(res.Warnings, tc.wantWarning) {
 				t.Errorf("warnings %q lack %q", res.Warnings, tc.wantWarning)
 			}
+			// The layer's edges were kept, so they do connect the actors: the
+			// "nothing connects them" warning would contradict the one above.
+			if kept := tc.wantDeleted == 0; kept == hasWarning(res.Warnings, "nothing connects them") {
+				t.Errorf("edges kept = %v, but warnings are %q", kept, res.Warnings)
+			}
 			if len(f.linkBodies) != 0 {
 				t.Errorf("no link should be created, got %v", f.linkBodies)
 			}

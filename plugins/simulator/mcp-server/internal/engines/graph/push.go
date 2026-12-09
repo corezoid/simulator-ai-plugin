@@ -1297,7 +1297,10 @@ func (s *GraphSyncer) pushGraph(ctx context.Context, graph GraphFile, layerID st
 	}
 	// Full-sync files only: a partial file (action: …) legitimately lists a few
 	// actors to update without restating the layer's edges.
-	if liveActors := countLiveActors(graph.Actors); !partialMode && liveActors >= 2 && len(graph.Edges) == 0 {
+	// Not when the file leaves existing layer edges alone: they do connect the
+	// actors, and the warning above already says what happened.
+	keptLayerEdges := !edgesAuthoritative && len(serverEdges) > 0
+	if liveActors := countLiveActors(graph.Actors); !partialMode && !keptLayerEdges && liveActors >= 2 && len(graph.Edges) == 0 {
 		result.Warnings = append(result.Warnings, fmt.Sprintf(
 			"the file has %d actors and no edges — nothing connects them. If this is meant to be a graph, "+
 				"add an `edges:` list of {source, target} items and push again.", liveActors))
