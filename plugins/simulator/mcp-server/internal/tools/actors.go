@@ -177,7 +177,7 @@ var actorOps = []Operation{
 			{Name: "hole", In: InBody, Type: "boolean", Desc: holeDesc},
 			{Name: "geoPosition", In: InBody, Type: "object", Desc: geoPositionDesc},
 			{Name: "geoName", In: InBody, Type: "string", Desc: geoNameDesc},
-			{Name: "contextLayerId", In: InQuery, Type: "string", Desc: "Optional layer to place the new actor on."},
+			{Name: "contextLayerId", In: InQuery, Type: "string", Desc: "Optional layer actor UUID used ONLY to number the default title (\"Actor N\") when `title` is omitted. It does NOT place the actor on the layer — to place it, call manageLayerActors with a {action:\"create\", data:{id:<actorId>, type:\"node\", position:{x,y}}} item."},
 		},
 	},
 	{
