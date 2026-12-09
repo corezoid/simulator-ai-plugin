@@ -21,6 +21,11 @@ const ruleDesc = "Array of rule operations. Each item = " +
 	"or their orders on the actors inside). " +
 	"For action=\"delete\", `data` needs only the grantee id."
 
+// ownerEmailNote is the side effect every save on an actor has and no flag
+// turns off (pong-server accessChangedOnOwnedActorEmailNotification).
+const ownerEmailNote = "Each actor whose rules change, when its owner is not you, makes the server e-mail that owner " +
+	"(\"Access changed: <title>\") — notify=false does NOT suppress this e-mail. "
+
 // accessObjTypes are the ACCESS_OBJ_TYPE values accepted by the generic routes.
 var accessObjTypes = []string{"actor", "form", "account", "templateActors", "formTemplate", "treeLayer"}
 
@@ -41,15 +46,27 @@ var accessRuleOps = []Operation{
 	},
 	{
 		Name: "saveAccessRules", Method: "POST", Path: "/access_rules/{objType}/{objId}",
-		Summary: "Grant, change or revoke access on an object (actor, form, account, template). " +
+		Summary: "Grant, change or revoke access on ONE object (actor, form, account, template). " +
 			"Applied asynchronously — returns a taskId. Use action=create/update/delete per grantee. " +
+			"To share a GRAPH or a LAYER with its contents use shareGraph instead — it counts the e-mails first and verifies the result. " +
+			"A rule saved on a Graphs root or a layer actor always cascades to the graph's layers and to every actor placed on them " +
+			"(view/modify/remove only, a snapshot: actors placed later are not covered, nodes you hold no access to are skipped " +
+			"without an error). " + ownerEmailNote +
+			"This tool does not count those e-mails or ask anyone: before a change that touches actors owned by other people, " +
+			"tell the user how many owners will be e-mailed and ask. Never call it in a loop over many actors owned by other " +
+			"people without the user's explicit OK, and always pass notify=false unless the user asked for a notification. The taskId cannot be polled with getTaskStatus (it serves export/import tasks only): confirm the " +
+			"result with getAccessRules. " +
 			"objType=templateActors is the same call as saveTemplateActorsAccess, so a system form's rules apply.",
 		Params: []Param{
 			{Name: "objType", In: InPath, Type: "string", Required: true, Enum: accessObjTypes, Desc: "Object kind."},
 			{Name: "objId", In: InPath, Type: "string", Required: true, Desc: "Object id (actor UUID, or numeric form/account id as a string)."},
 			{Name: "rules", In: InBodyRoot, Type: "array", Required: true, Desc: ruleDesc},
-			{Name: "recursive", In: InQuery, Type: "boolean", KeepFalse: true, Desc: "Cascade the change to child objects (default true). Set false to apply only to this object."},
-			{Name: "notify", In: InQuery, Type: "boolean", KeepFalse: true, Desc: "Send access-change email/notifications (default true). Set false to grant/revoke quietly."},
+			{Name: "recursive", In: InQuery, Type: "boolean", KeepFalse: true, Desc: "Accepted by the API (default true), but the worker that applies the rule does not read it: " +
+				"on a Graphs root or a layer actor the cascade to layers and placed actors runs either way, so false does NOT limit a " +
+				"share to this object. On any other object there is nothing to cascade to. Do not rely on this flag."},
+			{Name: "notify", In: InQuery, Type: "boolean", KeepFalse: true, Desc: "Default true. Controls only the grantee's notification about the object named in this call " +
+				"(for a task/event actor: the e-mail telling them about it). Pass false unless the user asked to notify the grantee. " +
+				"It does NOT control the \"Access changed\" e-mail to the owners of the changed actors — that one is always sent."},
 			{Name: "filterIncorrect", In: InQuery, Type: "boolean", Desc: "Silently skip grantees not in the workspace instead of erroring."},
 			{Name: "edgeTypeId", In: InQuery, Type: "number", Desc: "Optional edge type id used when sharing along a relation."},
 		},
@@ -93,8 +110,10 @@ var accessRuleOps = []Operation{
 	},
 	{
 		Name: "saveTreeLayerAccess", Method: "POST", Path: "/access_rules/treeLayer/{objId}",
-		Summary: "Grant/revoke access to all actors on a tree layer (objId = layer/root actor id). " +
-			"Applied asynchronously — returns a taskId.",
+		Summary: "Tree-layer access save (objId = layer/root actor id). Do NOT use it to share a graph or a layer — use shareGraph. " +
+			"The call is accepted and returns a taskId, but the worker that applies access rules has no handler for the treeLayer " +
+			"object type, so the task is expected to fail and grant nothing (read from the backend source; not confirmed on a live " +
+			"system). If you do call it, check the result with getTreeLayerAccess — never assume it worked.",
 		Params: []Param{
 			{Name: "objId", In: InPath, Type: "string", Required: true, Desc: "Tree layer / root actor id."},
 			{Name: "rules", In: InBodyRoot, Type: "array", Required: true, Desc: ruleDesc},
@@ -105,25 +124,33 @@ var accessRuleOps = []Operation{
 	},
 	{
 		Name: "bulkSaveAccessRules", Method: "POST", Path: "/access_rules/bulk",
-		Summary: "Apply access-rule changes to many objects in one call (up to 50). " +
+		Summary: "Apply access-rule changes to up to 50 objects in one call. NOT a routine tool: it has no notify parameter, so " +
+			"notifications are always on, and every item is its own async task with its own cascade. " + ownerEmailNote +
+			"50 actors owned by someone else = 50 e-mails to that person. Never use it to share a graph (use shareGraph) and never for " +
+			"actors owned by other people without first telling the user how many e-mails each owner will get and getting an explicit " +
+			"yes. Fits forms/accounts/templates and actors you own yourself. " +
 			"Each item targets one object by (objType, objId) and carries its own rules, checked like its single-object " +
 			"call (templateActors items of a system form follow saveTemplateActorsAccess). Every item is validated " +
 			"before the first one is saved: one invalid item fails the whole call and nothing is applied.",
 		Params: []Param{
 			{Name: "items", In: InBodyRoot, Type: "array", Required: true, Desc: "Array (max 50) of " +
-				"{objId, objType (one of: " + strings.Join(accessObjTypes, ", ") + "), recursive?:boolean, " +
+				"{objId, objType (one of: " + strings.Join(accessObjTypes, ", ") + "), recursive?:boolean (accepted, but the worker " +
+				"does not read it — see saveAccessRules), " +
 				"rules:[" + ruleDesc + "]}."},
 		},
 	},
 	{
 		Name: "bulkSaveAccountPairsAccessRules", Method: "POST", Path: "/access_rules/bulk/accounts_pairs/{accId}",
-		Summary: "Grant/revoke access in bulk to every account whose name id matches a given prefix, " +
-			"across all actors in the workspace. Use to share a whole account category at once.",
+		Summary: "Grant/revoke access to every account whose name id matches a prefix, across all actors in the workspace " +
+			"(only accounts you can modify). The number of accounts touched is unbounded and unknown in advance, there is no notify " +
+			"parameter (notifications are always on), and the reply is just \"ok\" — it does not say how many accounts changed or " +
+			"failed. Tell the user the scope and get an explicit yes before calling; afterwards spot-check with " +
+			"getAccessRules(objType=account). It changes accounts only — it does not share the actors that hold them.",
 		Params: []Param{
 			{Name: "accId", In: InPath, Type: "string", Required: true, Desc: "Workspace id. Defaults to the configured workspace if omitted."},
 			{Name: "items", In: InBodyRoot, Type: "array", Required: true, Desc: "Array (max 50) of " +
 				"{objId (account-name id prefix — matches all accounts named `<objId>_*`), " +
-				"recursive?:boolean, rules:[" + ruleDesc + "]}."},
+				"recursive?:boolean (no effect on accounts), rules:[" + ruleDesc + "]}."},
 		},
 	},
 	{
