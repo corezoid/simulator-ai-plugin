@@ -3,6 +3,9 @@
 ## [Unreleased]
 
 ### Added
+- `shareGraph` shares a graph or a layer with everything placed on it: it shows first what will
+  change and who would get an "Access changed" e-mail, asks the user to confirm when anyone would,
+  makes one save and reports what is and is not covered.
 - Smart Form skills cover control-cdu v0.53.2: `extra.ignoreFormValidity` on a `default` button
   (and the automatic disabling by form validity it turns off), `[h1]`…`[h6]` heading tags for
   labels and form titles, `autoFocus`, keyboard focus of `modal` sections, and the single
@@ -10,6 +13,10 @@
   that a page sends one `/send` at a time.
 
 ### Fixed
+- The access tool descriptions and the `simulator-access` skill no longer say that
+  `recursive=false` keeps a share on one object or that `notify=false` silences it: they state the
+  owner "Access changed" e-mail that no flag suppresses, and describe `bulkSaveAccessRules` and
+  `saveTreeLayerAccess` as they behave.
 - `pushSmartForm` rejected page configs that use components and keys added to the renderer since
   June (`extra.ignoreFormValidity` on a button, the `progressBar` class, the `extra` keys of the
   `graph`/`reactions` widgets, `table.extra.showScrollToTop`): the bundled CDU swagger is refreshed

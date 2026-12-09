@@ -324,6 +324,7 @@ the actor/node items.)
 | `getAllLayerPlacements`  | Return every actor placement on a layer in one paginated call                                        |
 | `compactGraphLayout`     | Auto-layout a layer into domain-clustered grids (replaces the pull → edit → push loop)               |
 | `pruneLongEdges`         | Delete edges longer than a distance threshold; preserves hierarchy edges                             |
+| `shareGraph`             | Share a graph (or one layer) with everything placed on it: a dry run shows the objects, the "Access changed" e-mails each owner would get and what the share will not reach; applying asks the user to confirm when anyone would be e-mailed, makes one save and reports covered / not covered |
 | `uploadActorPicture` / `uploadActorPictureBulk` | Set actor pictures from URL / file / base64; auto-rasterise SVG → PNG; bulk dedupes by SHA-256 |
 | `createSmartForm`        | Create a new Smart Form actor with develop + production environments                                 |
 | `updateSmartFormEnv`     | Update Corezoid credentials bound to a Smart Form environment (develop or production)                |
