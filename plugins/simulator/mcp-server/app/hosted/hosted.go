@@ -374,6 +374,7 @@ const hostedAccIDDescription = "Workspace id from getWorkspaces. Required unless
 var hostedWorkspaceArgTools = map[string]bool{
 	"uploadActorPicture": true, "uploadActorPictureBulk": true, "createChart": true, "updateChart": true,
 	"exportGraph": true, "importGraph": true, "uploadGraphFile": true, "getTaskStatus": true,
+	"shareGraph": true,
 }
 
 // activeWorkspace is stdio wording for the .env workspace; hosted connections

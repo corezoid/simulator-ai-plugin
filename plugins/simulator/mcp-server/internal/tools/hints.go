@@ -95,6 +95,7 @@ var hintsByName = map[string]toolHints{
 	"compactGraphLayout": hintDestructive, // rewrites node positions
 	"pruneLongEdges":     hintDestructive, // deletes edges
 	"updateChart":        hintDestructive, // overwrites the chart config; re-placing gives a new laId
+	"shareGraph":         hintOverwrite,   // confirm=true rewrites access on a whole graph and e-mails owners; a repeat changes nothing
 }
 
 // openWorldTools fetch an arbitrary URL the caller names, or publish
