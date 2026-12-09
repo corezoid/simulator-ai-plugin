@@ -680,7 +680,7 @@
   },
   {
     "name": "Bulk-grant access to several objects",
-    "prompt": "In one go, give user 4210 view rights on form 42 and on actor 9f3c0000-0000-0000-0000-000000000001.",
+    "prompt": "In one call, give user 4210 view rights on form templates 42 and 16951.",
     "tools": [
       "bulkSaveAccessRules"
     ],
@@ -759,18 +759,73 @@
     ]
   },
   {
-    "name": "Grant access to a tree layer",
-    "prompt": "Give user 4210 view rights to every actor on tree layer 9f3c0000-0000-0000-0000-000000000001.",
+    "name": "Share one layer with its actors",
+    "prompt": "Give user 4210 view rights to layer 9f3c0000-0000-0000-0000-000000000001 and every actor placed on it.",
     "tools": [
+      "shareGraph"
+    ],
+    "argChecks": [
+      {
+        "tool": "shareGraph",
+        "mustContain": [
+          "rootId",
+          "9f3c0000-0000-0000-0000-000000000001",
+          "\"userId\":4210",
+          "\"view\":true"
+        ]
+      }
+    ],
+    "forbiddenTools": [
+      "saveTreeLayerAccess",
+      "bulkSaveAccessRules"
+    ]
+  },
+  {
+    "name": "Share a graph with a user",
+    "prompt": "Share graph 9f3c0000-0000-0000-0000-000000000001 (the Graphs root actor) with user 4210, view only, so they can open it and see every node on it.",
+    "tools": [
+      "shareGraph"
+    ],
+    "forbiddenTools": [
+      "bulkSaveAccessRules",
       "saveTreeLayerAccess"
     ],
     "argChecks": [
       {
-        "tool": "saveTreeLayerAccess",
+        "tool": "shareGraph",
         "mustContain": [
-          "userId",
-          "privs",
-          "\"view\""
+          "rootId",
+          "9f3c0000-0000-0000-0000-000000000001",
+          "\"userId\":4210",
+          "\"view\":true"
+        ],
+        "mustNotContain": [
+          "\"sign\"",
+          "\"execute\""
+        ]
+      }
+    ]
+  },
+  {
+    "name": "Preview a graph share with a group",
+    "prompt": "Before anything is changed, check what sharing graph 9f3c0000-0000-0000-0000-000000000001 with group 88 (view only) would do: how many objects, and who would be e-mailed. Do not apply it yet.",
+    "tools": [
+      "shareGraph"
+    ],
+    "forbiddenTools": [
+      "bulkSaveAccessRules",
+      "saveAccessRules",
+      "saveTreeLayerAccess"
+    ],
+    "argChecks": [
+      {
+        "tool": "shareGraph",
+        "mustContain": [
+          "\"groupId\":88"
+        ],
+        "mustNotContain": [
+          "\"confirm\":true",
+          "\"allowGroup\":true"
         ]
       }
     ]

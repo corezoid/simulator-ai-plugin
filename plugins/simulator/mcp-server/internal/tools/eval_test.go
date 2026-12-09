@@ -13,11 +13,14 @@ import (
 // arguments the model passed to a tool (substring match over canonical-compact
 // args) — used to verify data shapes, not just that a tool was reached.
 type evalScenario struct {
-	Name         string     `json:"name"`
-	Prompt       string     `json:"prompt"`
-	Tools        []string   `json:"tools"`
-	DryOnlyTools []string   `json:"dryOnlyTools,omitempty"`
-	ArgChecks    []argCheck `json:"argChecks,omitempty"`
+	Name         string   `json:"name"`
+	Prompt       string   `json:"prompt"`
+	Tools        []string `json:"tools"`
+	DryOnlyTools []string `json:"dryOnlyTools,omitempty"`
+	// ForbiddenTools must NOT be called (e.g. a bulk write where one guarded
+	// call is the documented procedure).
+	ForbiddenTools []string   `json:"forbiddenTools,omitempty"`
+	ArgChecks      []argCheck `json:"argChecks,omitempty"`
 }
 
 type argCheck struct {
@@ -44,6 +47,7 @@ func knownToolNames() map[string]bool {
 		"updateSmartFormEnv", "deploySmartForm", "listReleases",
 		"diffReleases", "rollbackRelease", "getFileHistory",
 		"getFileVersion", "rollbackFile", "listTrash", "restoreFromTrash",
+		"shareGraph",
 	} {
 		m[n] = true
 	}
@@ -87,6 +91,14 @@ func TestEvalScenariosReferenceRealTools(t *testing.T) {
 					t.Errorf("scenario %q references unknown tool %q", s.Name, alt)
 				}
 				expected[alt] = true
+			}
+		}
+		for _, tool := range s.ForbiddenTools {
+			if !known[tool] {
+				t.Errorf("scenario %q forbids unknown tool %q", s.Name, tool)
+			}
+			if expected[tool] {
+				t.Errorf("scenario %q both expects and forbids tool %q", s.Name, tool)
 			}
 		}
 		for _, ac := range s.ArgChecks {

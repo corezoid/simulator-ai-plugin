@@ -61,6 +61,10 @@ type scenario struct {
 	// a 404 on the placeholder id and the model correctly stops — so don't require
 	// the follow-up tool live. They still validate the full flow in dry.
 	DryOnlyTools []string `json:"dryOnlyTools,omitempty"`
+	// ForbiddenTools fail the scenario when the model calls any of them — used
+	// where one dedicated tool is the documented procedure and a bulk write or a
+	// per-object loop would be harmful (e.g. sharing a graph).
+	ForbiddenTools []string `json:"forbiddenTools,omitempty"`
 	// ArgChecks optionally assert on the JSON arguments the model passed to a
 	// tool: every substring must appear in that tool's canonical-compact args
 	// (across all of its calls in the scenario). Use it to verify data shapes
@@ -169,6 +173,11 @@ func main() {
 		}
 		missing := missingTools(expectedTools, called)
 		argFails := failedArgChecks(argChecks, argsByTool)
+		for _, tool := range sc.ForbiddenTools {
+			if called[tool] {
+				argFails = append(argFails, "called forbidden tool "+tool)
+			}
+		}
 		if len(missing) == 0 && len(argFails) == 0 {
 			passed++
 			fmt.Printf("✓ %s — called: %v\n", sc.Name, keys(called))
@@ -376,10 +385,19 @@ var dryFixtures = map[string]string{
 	"createTransaction":     `{"data":{"id":"tx-1","status":"completed"}}`,
 	"atomCreateTransaction": `{"data":[{"id":"tx-1"},{"id":"tx-2"}]}`,
 	"saveAccessRules":       `{"data":[],"taskId":"task-1"}`,
-	"requestAccess":         `{"data":{"invite":{"id":901,"status":"sent"},"requestEventId":"ev-901"}}`,
-	"generatePublicLink":    `{"data":{"hash":"ab12cd34","url":"https://mw.simulator.company/m/ab12cd34"}}`,
-	"getPublicLink":         `{"data":{"hash":"ab12cd34","url":"https://mw.simulator.company/m/ab12cd34"}}`,
-	"revokePublicLink":      `{"data":"ok"}`,
+	// shareGraph: a dry run of a small graph the caller owns — nothing to e-mail,
+	// one nested layer the share does not reach.
+	"shareGraph": `{"mode":"dryRun","root":{"id":"9f3c0000-0000-0000-0000-000000000001","title":"Sales process","kind":"graph"},` +
+		`"grantee":{"userId":4210},"privs":{"view":true,"modify":false,"remove":false},"caller":{"userId":4310,"source":"token"},` +
+		`"layers":[{"id":"33333333-3333-3333-3333-333333333333","title":"Main","nodeCount":3}],"nodeCount":3,"objectCount":5,` +
+		`"wouldChange":5,"alreadyShared":0,"expectedOwnerEmails":{"total":0,"maxPerOwner":0,"byOwner":[]},` +
+		`"needsHumanConfirmation":false,"wouldRefuse":false,"confirmToken":"1893456000.3f1c9a","confirmTokenExpiresInSeconds":600,"notReached":[{"id":"44444444-4444-4444-4444-444444444444","title":"Details","kind":"nestedLayer",` +
+		`"reason":"a layer placed as a node: its contents are not shared"}],` +
+		`"next":"Nothing was changed. Nobody would be e-mailed. Call shareGraph again with the same arguments, confirm=true and this confirmToken."}`,
+	"requestAccess":      `{"data":{"invite":{"id":901,"status":"sent"},"requestEventId":"ev-901"}}`,
+	"generatePublicLink": `{"data":{"hash":"ab12cd34","url":"https://mw.simulator.company/m/ab12cd34"}}`,
+	"getPublicLink":      `{"data":{"hash":"ab12cd34","url":"https://mw.simulator.company/m/ab12cd34"}}`,
+	"revokePublicLink":   `{"data":"ok"}`,
 	// Account tags & triggers (account_to_actors).
 	"saveAccountActors":          `{"data":"ok"}`,
 	"saveDataFieldActorsByActor": `{"data":"ok"}`,
