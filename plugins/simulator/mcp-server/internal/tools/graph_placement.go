@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/corezoid/simulator-ai-plugin/plugins/simulator/mcp-server/internal/apiclient"
 	"github.com/corezoid/simulator-ai-plugin/plugins/simulator/mcp-server/internal/engines/ecore"
@@ -54,27 +55,34 @@ func (r edgeRow) invisible() bool { return r.laSrc == "" && r.laTgt == "" }
 
 const (
 	layerPageSize = 50 // the backend caps paginated layer reads at 50
-	// bulkLookupMin is the number of per-element lookups from which reading the
-	// whole layer page by page is even considered (it costs a stats request to
+	// bulkLookupMin is the number of per-actor lookups from which reading the
+	// layer's nodes page by page is even considered (it costs a stats request to
 	// find out whether it is cheaper).
 	bulkLookupMin = 6
+	// lookupWorkers bounds the per-element lookups prepare runs in parallel.
+	lookupWorkers = 8
 )
 
-// layerView answers "where is this actor / edge placed on the layer". Each
-// element is looked up with one exist request and cached. When many elements are
-// needed, prepare reads the layer's placements page by page instead — but only
-// trusts that read when it returned as many placements as the layer's counters
-// report; otherwise it keeps answering per element, so the result is the same
-// either way.
+// layerView answers "where is this actor / edge placed on the layer". The
+// authority is one exist request per element, cached. Two things keep a large
+// call fast without weakening that:
+//
+//   - prepare may read the layer's nodes page by page and take the actors it
+//     FINDS from that read. The paginated read has no stable order and skips
+//     what the caller cannot see, so it is used only when it returned exactly as
+//     many placements as the layer's counter reports — and even then only for
+//     actors it found: "not on the layer" always comes from an exist request.
+//   - edge placements are always read per edge (a missed row would mean a
+//     second line drawn on top of the first), and prepare runs the remaining
+//     per-element lookups in parallel.
 type layerView struct {
 	ctx     context.Context //nolint:containedctx // request-scoped helper, never outlives the call
 	c       *apiclient.Client
 	layerID string
 
-	nodes    map[string][]string  // actor id → laIds
-	edges    map[string][]edgeRow // edge id → placements
-	nodesAll bool                 // nodes holds the whole layer: absent = not placed
-	edgesAll bool                 // same for edges
+	mu    sync.Mutex
+	nodes map[string][]string  // actor id → laIds
+	edges map[string][]edgeRow // edge id → placements
 }
 
 func newLayerView(ctx context.Context, c *apiclient.Client, layerID string) *layerView {
@@ -100,48 +108,95 @@ func (v *layerView) exist(id, kind string) ([]map[string]any, error) {
 // nodeLaIDs returns the placement ids of an actor on the layer — one per
 // placement, so an actor placed twice yields two.
 func (v *layerView) nodeLaIDs(actorID string) ([]string, error) {
-	if ids, ok := v.nodes[actorID]; ok || v.nodesAll {
+	v.mu.Lock()
+	ids, ok := v.nodes[actorID]
+	v.mu.Unlock()
+	if ok {
 		return ids, nil
 	}
 	rows, err := v.exist(actorID, "node")
 	if err != nil {
 		return nil, err
 	}
-	ids := make([]string, 0, len(rows))
+	ids = make([]string, 0, len(rows))
 	for _, r := range rows {
 		if id := laIDString(r["laId"]); id != "" {
 			ids = append(ids, id)
 		}
 	}
+	v.mu.Lock()
 	v.nodes[actorID] = ids
+	v.mu.Unlock()
 	return ids, nil
 }
 
 // edgeRows returns the placements of an edge on the layer.
 func (v *layerView) edgeRows(edgeID string) ([]edgeRow, error) {
-	if rows, ok := v.edges[edgeID]; ok || v.edgesAll {
+	v.mu.Lock()
+	rows, ok := v.edges[edgeID]
+	v.mu.Unlock()
+	if ok {
 		return rows, nil
 	}
 	raw, err := v.exist(edgeID, "edge")
 	if err != nil {
 		return nil, err
 	}
-	rows := make([]edgeRow, 0, len(raw))
+	rows = make([]edgeRow, 0, len(raw))
 	for _, r := range raw {
 		rows = append(rows, edgeRow{laID: laIDString(r["laId"]), laSrc: laIDString(r["laIdSource"]), laTgt: laIDString(r["laIdTarget"])})
 	}
+	v.mu.Lock()
 	v.edges[edgeID] = rows
+	v.mu.Unlock()
 	return rows, nil
 }
 
-// prepare is told which actors and edges the caller is about to look up. When
-// that is more than a handful it reads the layer in bulk where that takes fewer
-// requests. It never fails: on any doubt the per-element lookups remain.
+// prepare is told which actors and edges the caller is about to look up and
+// warms the cache for them. It never fails: whatever it could not load is
+// looked up (and its error reported) when the caller asks for it.
 func (v *layerView) prepare(actorIDs, edgeIDs []string) {
-	needNodes, needEdges := countUncached(actorIDs, v.nodes), countUncached(edgeIDs, v.edges)
-	if needNodes+needEdges < bulkLookupMin {
+	actors := uncached(actorIDs, v.nodes)
+	if len(actors) >= bulkLookupMin {
+		v.readNodes(len(actors))
+		actors = uncached(actors, v.nodes) // what the bulk read did not find
+	}
+	type job struct{ id, kind string }
+	var jobs []job
+	for _, id := range actors {
+		jobs = append(jobs, job{id, "node"})
+	}
+	for _, id := range uncached(edgeIDs, v.edges) {
+		jobs = append(jobs, job{id, "edge"})
+	}
+	if len(jobs) < 2 {
 		return
 	}
+	queue := make(chan job)
+	var wg sync.WaitGroup
+	for w := 0; w < min(lookupWorkers, len(jobs)); w++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for j := range queue {
+				if j.kind == "node" {
+					_, _ = v.nodeLaIDs(j.id)
+				} else {
+					_, _ = v.edgeRows(j.id)
+				}
+			}
+		}()
+	}
+	for _, j := range jobs {
+		queue <- j
+	}
+	close(queue)
+	wg.Wait()
+}
+
+// readNodes reads the layer's node placements page by page when that takes
+// fewer requests than `need` per-actor lookups, and caches the actors it found.
+func (v *layerView) readNodes(need int) {
 	resp, err := v.c.Do(v.ctx, "GET", "/graph_layers/stats/"+ecore.Seg(v.layerID), nil, nil)
 	if err != nil {
 		return
@@ -149,54 +204,56 @@ func (v *layerView) prepare(actorIDs, edgeIDs []string) {
 	var stats struct {
 		Data struct {
 			Nodes float64 `json:"nodes"`
-			Edges float64 `json:"edges"`
 		} `json:"data"`
 	}
 	if json.Unmarshal(resp, &stats) != nil {
 		return
 	}
-	if total := int(stats.Data.Nodes); needNodes > pagesFor(total) {
-		if rows, ok := v.readAll("nodes", "id,laId", total); ok {
-			for _, r := range rows {
-				id, _ := r["id"].(string)
-				if la := laIDString(r["laId"]); id != "" && la != "" {
-					v.nodes[id] = append(v.nodes[id], la)
-				}
-			}
-			v.nodesAll = true
+	total := int(stats.Data.Nodes)
+	if need <= pagesFor(total) {
+		return
+	}
+	rows, ok := v.readAll("nodes", "id,laId", total)
+	if !ok {
+		return
+	}
+	found := map[string][]string{}
+	for _, r := range rows {
+		id, _ := r["id"].(string)
+		if la := laIDString(r["laId"]); id != "" && la != "" {
+			found[id] = append(found[id], la)
 		}
 	}
-	if total := int(stats.Data.Edges); needEdges > pagesFor(total) {
-		if rows, ok := v.readAll("edges", "id,laId,laIdSource,laIdTarget", total); ok {
-			for _, r := range rows {
-				id, _ := r["id"].(string)
-				if id != "" {
-					v.edges[id] = append(v.edges[id], edgeRow{laID: laIDString(r["laId"]), laSrc: laIDString(r["laIdSource"]), laTgt: laIDString(r["laIdTarget"])})
-				}
-			}
-			v.edgesAll = true
+	v.mu.Lock()
+	for id, las := range found {
+		if _, cached := v.nodes[id]; !cached {
+			v.nodes[id] = las
 		}
 	}
+	v.mu.Unlock()
 }
 
 // pagesFor is the number of requests a full paginated read of total rows takes
 // (the read stops at the first empty page, hence the +1).
 func pagesFor(total int) int { return total/layerPageSize + 2 }
 
-func countUncached[T any](ids []string, cache map[string]T) int {
+// uncached returns the distinct, non-empty ids that are not in the cache yet.
+func uncached[T any](ids []string, cache map[string]T) []string {
 	seen := map[string]bool{}
+	var out []string
 	for _, id := range ids {
-		if _, ok := cache[id]; !ok && id != "" {
+		if _, ok := cache[id]; !ok && id != "" && !seen[id] {
 			seen[id] = true
+			out = append(out, id)
 		}
 	}
-	return len(seen)
+	return out
 }
 
 // readAll pages through one collection of the layer. ok is false — and the rows
-// must not be used — unless it saw at least `total` distinct placements: the
+// must not be used — unless it saw exactly `total` distinct placements: the
 // paginated read has no stable order and skips elements the caller cannot see,
-// so a short read is not proof that something is absent.
+// so a read that disagrees with the layer's counter proves nothing.
 func (v *layerView) readAll(kind, filter string, total int) ([]map[string]any, bool) {
 	var all []map[string]any
 	seen := map[string]bool{}
@@ -217,7 +274,7 @@ func (v *layerView) readAll(kind, filter string, total int) ([]map[string]any, b
 			return nil, false
 		}
 		if len(out.Data) == 0 {
-			return all, len(seen) >= total
+			return all, len(seen) == total
 		}
 		for _, r := range out.Data {
 			la := laIDString(r["laId"])
@@ -228,7 +285,7 @@ func (v *layerView) readAll(kind, filter string, total int) ([]map[string]any, b
 			all = append(all, r)
 		}
 	}
-	return nil, false // more pages than the counters allow for: do not trust it
+	return nil, false // more pages than the counter allows for: do not trust it
 }
 
 // endpointLaID resolves the single placement of an edge endpoint on the layer.
@@ -314,6 +371,18 @@ const (
 		"or place it with manageLayerActors (type:\"edge\", laIdSource, laIdTarget)"
 )
 
+// reasonNotDrawnActorMode is reasonNotRequested for an actor session, which has
+// neither layerId nor manageLayerActors: it states the fact and names no tool.
+const reasonNotDrawnActorMode = "link created; a link is a relation only and is NOT drawn on any layer by this call"
+
+// notDrawnReason picks the "not drawn" wording for the session the call came from.
+func notDrawnReason(args map[string]any) string {
+	if actorMode, _ := args[actorModeArg].(bool); actorMode {
+		return reasonNotDrawnActorMode
+	}
+	return reasonNotRequested
+}
+
 // linkLayerID returns the validated layerId argument of createLink / massLink,
 // or "" when the caller did not ask for placement.
 func linkLayerID(args map[string]any) (string, error) {
@@ -352,14 +421,15 @@ func resolveMassLink(ctx context.Context, args map[string]any, c *apiclient.Clie
 }
 
 // reportLinks builds the per-link placement report. Without a layerId nothing is
-// placed and every created link is reported as not drawn.
-func reportLinks(ctx context.Context, c *apiclient.Client, layerID string, links []createdLink) []linkPlacement {
+// placed and every created link is reported as not drawn, with notDrawn as the
+// reason.
+func reportLinks(ctx context.Context, c *apiclient.Client, layerID, notDrawn string, links []createdLink) []linkPlacement {
 	if layerID != "" {
 		return placeLinksOnLayer(ctx, c, layerID, links)
 	}
 	out := make([]linkPlacement, len(links))
 	for i, l := range links {
-		out[i] = linkPlacement{EdgeID: l.ID, Source: l.Source, Target: l.Target, Reason: reasonNotRequested}
+		out[i] = linkPlacement{EdgeID: l.ID, Source: l.Source, Target: l.Target, Reason: notDrawn}
 		if l.Err != "" {
 			out[i].Reason = "link not created: " + l.Err
 		}
@@ -386,7 +456,11 @@ func placeLinksOnLayer(ctx context.Context, c *apiclient.Client, layerID string,
 
 	queued := map[string]bool{}  // edgeId|laSrc|laTgt already in the request
 	deleted := map[string]bool{} // laIds of invisible rows already queued for removal
-	var items []any
+	// Deletes go BEFORE creates in the request: the backend validates an edge's
+	// laIds from the last item that names the edge, so a delete after the create
+	// would hide the create's laIds from that check. It applies deletes while
+	// walking the items and inserts afterwards, so this order is also safe.
+	var creates, deletes []any
 	var pending, riders []int // out indexes waiting on the manage request
 
 	for i, l := range links {
@@ -433,14 +507,15 @@ func placeLinksOnLayer(ctx context.Context, c *apiclient.Client, layerID string,
 			continue
 		}
 		queued[key] = true
-		items = append(items, edgeCreateItem(l.ID, laSrc, laTgt))
-		items = append(items, invisibleRowDeletes(l.ID, rows, deleted)...)
+		creates = append(creates, edgeCreateItem(l.ID, laSrc, laTgt))
+		deletes = append(deletes, invisibleRowDeletes(l.ID, rows, deleted)...)
 		pending = append(pending, i)
 	}
 
-	if len(items) == 0 {
+	if len(creates) == 0 {
 		return out
 	}
+	items := append(deletes, creates...)
 	_, err := c.Do(ctx, "POST", "/graph_layers/actors/"+ecore.Seg(layerID), nil, items)
 	for _, i := range pending {
 		if err != nil {
@@ -496,7 +571,7 @@ func finishCreateLink(ctx context.Context, args map[string]any, c *apiclient.Cli
 	}
 	_ = json.Unmarshal(resp, &parsed)
 	link := createdLink{ID: parsed.Data.ID, Source: parsed.Data.Source, Target: parsed.Data.Target}
-	extra := map[string]any{"placement": reportLinks(ctx, c, layerID, []createdLink{link})[0]}
+	extra := map[string]any{"placement": reportLinks(ctx, c, layerID, notDrawnReason(args), []createdLink{link})[0]}
 	if layerID != "" {
 		extra["layerId"] = layerID
 	}
@@ -530,7 +605,7 @@ func finishMassLink(ctx context.Context, args map[string]any, c *apiclient.Clien
 		}
 		links = append(links, l)
 	}
-	placements := reportLinks(ctx, c, layerID, links)
+	placements := reportLinks(ctx, c, layerID, notDrawnReason(args), links)
 	placed := 0
 	for _, p := range placements {
 		if p.Placed {
@@ -568,8 +643,9 @@ const manageNodesFirstKey = "\x00manageLayerActors.nodesFirst"
 //     follow as the operation's own request. finishManageLayer merges the two
 //     answers.
 //
-// It also removes an edge's existing placement that has no la ids (never drawn)
-// in the same request that adds the drawn one.
+// For an edge whose la ids it filled in, it also removes that edge's existing
+// placement without la ids (not drawn) in the request that adds the drawn one.
+// Reading a link costs one request per such edge — there is no bulk route for it.
 func resolveManageLayer(ctx context.Context, args map[string]any, c *apiclient.Client) error {
 	items, ok := args["items"].([]any)
 	if !ok {
@@ -585,6 +661,7 @@ func resolveManageLayer(ctx context.Context, args map[string]any, c *apiclient.C
 		data     map[string]any
 		id       string
 		src, tgt string // endpoint actors, read only when a la id is missing
+		resolved bool   // the tool had to fill in a la id for this edge
 	}
 	placingNow := map[string]int{}   // actor id → node creates in this call
 	explicitDel := map[string]bool{} // edge ids / laIds this call already deletes
@@ -612,14 +689,17 @@ func resolveManageLayer(ctx context.Context, args map[string]any, c *apiclient.C
 		return nil
 	}
 
-	// Endpoints of the edges that miss a la id.
+	// Endpoints of the edges that miss a la id. An edge that came with both is
+	// forwarded as it is, with no request spent on it: its link is not read and
+	// its existing placements are not inspected.
 	var lookupActors, edgeIDs []string
 	for i := range edges {
 		e := &edges[i]
-		edgeIDs = append(edgeIDs, e.id)
 		if laIDString(e.data["laIdSource"]) != "" && laIDString(e.data["laIdTarget"]) != "" {
 			continue
 		}
+		e.resolved = true
+		edgeIDs = append(edgeIDs, e.id)
 		src, tgt, err := edgeEndpoints(ctx, c, e.id)
 		if err != nil {
 			return fmt.Errorf("items[%d]: edge %s is only drawn when placed with laIdSource and laIdTarget, "+
@@ -650,6 +730,20 @@ func resolveManageLayer(ctx context.Context, args map[string]any, c *apiclient.C
 			}
 			switch n := placingNow[ep.actorID]; {
 			case n == 1:
+				// Placed by this call AND already on the layer: two placements to
+				// choose from, exactly like an actor placed twice — the tool does
+				// not pick one silently.
+				had, err := view.nodeLaIDs(ep.actorID)
+				if err != nil {
+					return fmt.Errorf("items[%d]: edge %s: could not read the layer placement of %s actor %s: %w",
+						e.index, e.id, ep.role, ep.actorID, err)
+				}
+				if len(had) > 0 {
+					return fmt.Errorf("items[%d]: edge %s: its %s actor %s is already on layer %s (laId %s) and is placed again by this call — "+
+						"place the node first, then place the edge with %s set to the laId it should connect to "+
+						"(an existing one, or the new one from data.nodesMap)",
+						e.index, e.id, ep.role, ep.actorID, layerID, strings.Join(had, ", "), ep.key)
+				}
 				wait = append(wait, waiting{e: e, key: ep.key, actorID: ep.actorID, role: ep.role})
 				continue
 			case n > 1:
@@ -670,7 +764,7 @@ func resolveManageLayer(ctx context.Context, args map[string]any, c *apiclient.C
 	done := map[string]bool{}
 	for i := range edges {
 		e := &edges[i]
-		if explicitDel["id:"+e.id] {
+		if !e.resolved || explicitDel["id:"+e.id] {
 			continue
 		}
 		rows, err := view.edgeRows(e.id)
@@ -687,7 +781,8 @@ func resolveManageLayer(ctx context.Context, args map[string]any, c *apiclient.C
 
 	if len(wait) == 0 {
 		if len(cleanup) > 0 {
-			args["items"] = append(append([]any{}, items...), cleanup...)
+			// Deletes first — see placeLinksOnLayer for why the order matters.
+			args["items"] = append(cleanup, items...)
 		}
 		return nil
 	}
@@ -734,7 +829,7 @@ func resolveManageLayer(ctx context.Context, args map[string]any, c *apiclient.C
 		}
 		w.e.data[w.key] = la
 	}
-	args["items"] = append(second, cleanup...)
+	args["items"] = append(cleanup, second...)
 	args[manageNodesFirstKey] = resp
 	return nil
 }

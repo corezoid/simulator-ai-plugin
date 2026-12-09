@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/corezoid/simulator-ai-plugin/plugins/simulator/mcp-server/internal/apiclient"
@@ -53,13 +54,17 @@ type layerFake struct {
 	statsNodes   int                      // non-zero → overrides the node counter
 	nextLaID     int                      // laId handed to the next node the manage route places
 
-	calls  []string // "METHOD path"
-	manage []any    // decoded manage-layer bodies
-	link   []any    // decoded link-create bodies
+	pageOmit map[string]bool // actor ids the paginated node read skips (exist still knows them)
+
+	mu     *sync.Mutex // set by client(); lookups run in parallel
+	calls  []string    // "METHOD path"
+	manage []any       // decoded manage-layer bodies
+	link   []any       // decoded link-create bodies
 }
 
 func (f *layerFake) client(t *testing.T) *apiclient.Client {
 	t.Helper()
+	f.mu = &sync.Mutex{}
 	srv := httptest.NewServer(http.HandlerFunc(f.handle))
 	t.Cleanup(srv.Close)
 	return apiclient.New(srv.URL, "WS", func() (string, error) { return "Simulator t", nil }, false)
@@ -69,6 +74,8 @@ func (f *layerFake) handle(w http.ResponseWriter, r *http.Request) {
 	raw, _ := io.ReadAll(r.Body)
 	var body any
 	_ = json.Unmarshal(raw, &body)
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	f.calls = append(f.calls, r.Method+" "+r.URL.Path)
 	switch {
 	case strings.Contains(r.URL.Path, "/edge_types/"):
@@ -95,6 +102,9 @@ func (f *layerFake) handle(w http.ResponseWriter, r *http.Request) {
 			}
 		} else {
 			for id, ids := range f.nodeLaIDs {
+				if f.pageOmit[id] {
+					continue
+				}
 				for _, la := range ids {
 					rows = append(rows, `{"laId":`+la+`,"id":"`+id+`"}`)
 				}
@@ -415,6 +425,8 @@ func TestCreateLinkPlacesEdge(t *testing.T) {
 				}
 			} else if len(deletes) != 1 || deletes[0]["laId"] != tc.wantDeleteLaID || deletes[0]["type"] != "edge" || deletes[0]["id"] != plEdge {
 				t.Errorf("delete items = %v, want the invisible row laId %v of %s", deletes, tc.wantDeleteLaID, plEdge)
+			} else if all := f.manageItems(t, 0); all[0]["action"] != "delete" || all[len(all)-1]["action"] != "create" {
+				t.Errorf("item order = %v, want the delete BEFORE the create (the backend validates laIds from the last item naming the edge)", all)
 			}
 		})
 	}
@@ -473,8 +485,8 @@ func TestMassLinkPlacesEdges(t *testing.T) {
 		t.Fatalf("manage requests = %v, want one request with exactly one edge (no duplicate line)", f.manage)
 	}
 	// A handful of lookups stays per element, asked once per actor.
-	if n := f.called("POST /graph_layers/exist/"); n != 4 { // A, B, C nodes + edge1 placement check
-		t.Errorf("exist lookups = %d, want 4 (cached per actor)", n)
+	if n := f.called("POST /graph_layers/exist/"); n != 5 { // A, B, C nodes + the two edges
+		t.Errorf("exist lookups = %d, want 5 (cached per actor and edge)", n)
 	}
 }
 
@@ -553,25 +565,42 @@ func TestMassLinkFiftyLinksRequestBudget(t *testing.T) {
 		}
 	}
 
-	t.Run("bulk read", func(t *testing.T) {
-		f, links := chainFake(n, drawn, 55) // 51 nodes, 61 edge placements
-		check(t, f, links)
-		if got := f.called("POST /graph_layers/exist/"); got != 0 {
-			t.Errorf("per-element lookups = %d, want 0", got)
-		}
-		// edge_types + mass_links + stats + 3 node pages + 3 edge pages + manage = 10
-		if len(f.calls) > 12 {
-			t.Errorf("%d requests for %d links, want at most 12: %v", len(f.calls), n, f.calls)
-		}
-	})
-	t.Run("counters disagree with the node read: per-element lookups, same result", func(t *testing.T) {
-		f, links := chainFake(n, drawn, 55)
-		f.statsNodes = 60 // the paginated read returns 51 — it cannot be trusted
-		check(t, f, links)
-		if got := f.called("POST /graph_layers/exist/"); got != n+1 {
-			t.Errorf("node lookups = %d, want %d (one per actor; edges still read in bulk)", got, n+1)
-		}
-	})
+	omitted := fmt.Sprintf("aaaaaaaa-0000-0000-0000-%012d", 7)
+	cases := []struct {
+		name       string
+		statsNodes int             // 0 = the true count (51)
+		pageOmit   map[string]bool // rows the paginated read skips
+		wantExist  int             // per-element lookups
+	}{
+		// Nodes come from 3 pages; every edge is still checked on its own — a
+		// missed edge row would draw a second line.
+		{name: "node read matches the counter: one lookup per edge only", wantExist: n},
+		{name: "counter above the read: read not trusted", statsNodes: 60, wantExist: n + (n + 1)},
+		{name: "counter BELOW the read: read not trusted either", statsNodes: 40, wantExist: n + (n + 1)},
+		{name: "a row missing from the pages, counter true: read not trusted",
+			pageOmit: map[string]bool{omitted: true}, wantExist: n + (n + 1)},
+		{name: "a row missing from the pages AND the counter one short: the read passes the check, " +
+			"but the actor it lacks is confirmed with exist — not reported as off the layer",
+			statsNodes: 50, pageOmit: map[string]bool{omitted: true}, wantExist: n + 1},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			f, links := chainFake(n, drawn, 55) // 51 nodes, 61 edge placements
+			f.statsNodes, f.pageOmit = tc.statsNodes, tc.pageOmit
+			check(t, f, links) // identical outcome in every case
+			if got := f.called("POST /graph_layers/exist/"); got != tc.wantExist {
+				t.Errorf("per-element lookups = %d, want %d", got, tc.wantExist)
+			}
+		})
+	}
+
+	// Budget for the normal case: edge_types + mass_links + stats + 3 node pages
+	// + 50 edge lookups + manage = 57 — against ~150 with a lookup per actor too.
+	f, links := chainFake(n, drawn, 55)
+	check(t, f, links)
+	if len(f.calls) > 60 {
+		t.Errorf("%d requests for %d links, want at most 60", len(f.calls), n)
+	}
 }
 
 // TestManageLayerActorsResolvesEdgeLaIDs: an edge "create" never reaches the
@@ -598,6 +627,7 @@ func TestManageLayerActorsResolvesEdgeLaIDs(t *testing.T) {
 		wantErr          string // substring; "" = forwarded
 		wantSrc, wantTgt any
 		wantDeleteLaID   any
+		wantOnlyManage   bool // no lookup of any kind
 	}{
 		{
 			name: "both laIds omitted: resolved from the layer", fake: layerFake{nodeLaIDs: onLayer, edges: edges},
@@ -608,8 +638,14 @@ func TestManageLayerActorsResolvesEdgeLaIDs(t *testing.T) {
 			items: []any{edge(map[string]any{"laIdSource": "99"})}, wantSrc: "99", wantTgt: "12",
 		},
 		{
-			name: "both given: forwarded untouched, link not read", fake: layerFake{},
-			items: []any{edge(map[string]any{"laIdSource": float64(7), "laIdTarget": "8"})}, wantSrc: float64(7), wantTgt: "8",
+			name: "both given: forwarded untouched with no other request", fake: layerFake{edgeRows: map[string][]fakeEdgeRow{plEdge: {{"5", "", ""}}}},
+			items: []any{edge(map[string]any{"laIdSource": float64(7), "laIdTarget": "8"})}, wantSrc: float64(7), wantTgt: "8", wantOnlyManage: true,
+		},
+		{
+			name:    "endpoint already on the layer AND placed again by this call: ambiguous, rejected before anything is sent",
+			fake:    layerFake{nodeLaIDs: onLayer, edges: edges, nextLaID: 70},
+			items:   []any{node(plA), edge(nil)},
+			wantErr: "its source actor " + plA + " is already on layer " + plLayer + " (laId 11) and is placed again by this call",
 		},
 		{
 			name:  "edge has a placement without laIds: removed in the same request",
@@ -693,6 +729,12 @@ func TestManageLayerActorsResolvesEdgeLaIDs(t *testing.T) {
 			}
 			if tc.wantDeleteLaID != nil && (len(cleanup) != 1 || cleanup[0]["laId"] != tc.wantDeleteLaID) {
 				t.Errorf("cleanup deletes = %v, want the undrawn row laId %v only", cleanup, tc.wantDeleteLaID)
+			}
+			if all := f.manageItems(t, 0); tc.wantDeleteLaID != nil && (all[0]["laId"] != tc.wantDeleteLaID || all[len(all)-1]["action"] != "create") {
+				t.Errorf("item order = %v, want the cleanup delete BEFORE the edge create", all)
+			}
+			if tc.wantOnlyManage && len(f.calls) != 1 {
+				t.Errorf("requests = %v, want only the manage request", f.calls)
 			}
 		})
 	}
@@ -814,8 +856,15 @@ func TestCreateLinkLayerIDHiddenInActorMode(t *testing.T) {
 		if body["source"] != actor {
 			t.Errorf("source = %v, want the bound actor", body["source"])
 		}
-		if !strings.Contains(resultText(t, res), `"placed":false`) || strings.Contains(resultText(t, res), `"layerId"`) {
-			t.Errorf("result = %q, want placed:false and no layerId", resultText(t, res))
+		text := resultText(t, res)
+		if !strings.Contains(text, `"placed":false`) || !strings.Contains(text, reasonNotDrawnActorMode) {
+			t.Errorf("result = %q, want placed:false with the actor-mode reason", text)
+		}
+		// The reason must not point at anything an actor session does not have.
+		for _, absent := range []string{"layerId", "manageLayerActors"} {
+			if strings.Contains(text, absent) {
+				t.Errorf("actor-mode result names %q: %s", absent, text)
+			}
 		}
 	}
 	link := `{"data":` + linkJSON(plEdge, actor, plB) + `}`

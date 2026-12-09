@@ -130,10 +130,16 @@ func applyActorBinding(args map[string]any, actorID string, b actorBinding) {
 	for _, p := range b.Drop {
 		delete(args, p)
 	}
+	args[actorModeArg] = true
 	if b.InjectItems {
 		injectActorIntoItems(args, actorID)
 	}
 }
+
+// actorModeArg marks a call's args as coming from an actor session, for hooks
+// that word their answer for the tools that session has. It is not a declared
+// Param, so it never reaches the API or a schema.
+const actorModeArg = "\x00actorMode"
 
 // withoutParams returns a copy of op that does not declare the named params.
 func withoutParams(op Operation, names []string) Operation {
@@ -197,12 +203,13 @@ func BuildActorScoped(s *server.MCPServer, c *apiclient.Client, actorID string) 
 			local = rewriteItemsDesc(local)
 			rewrite = func(args map[string]any) { injectActorIntoItems(args, actorID) }
 		}
-		if dropped := b.Drop; len(dropped) > 0 {
-			inner := rewrite
+		{
+			inner, dropped := rewrite, b.Drop
 			rewrite = func(args map[string]any) {
 				for _, p := range dropped {
 					delete(args, p)
 				}
+				args[actorModeArg] = true
 				if inner != nil {
 					inner(args)
 				}
