@@ -30,7 +30,7 @@ func massLinkStub(t *testing.T, massLinkResp string) *GraphSyncer {
 // records a ghost link that silently disappears.
 func TestCreateEdgeLinkRejectsErrorItem(t *testing.T) {
 	s := massLinkStub(t, `{"data":[{"error":true,"data":{"id":"ghost-id"}}]}`)
-	id, err := s.createEdgeLink(context.Background(), "src-uuid", "tgt-uuid")
+	id, _, err := s.createEdgeLink(context.Background(), "src-uuid", "tgt-uuid")
 	if err == nil {
 		t.Fatalf("expected an error for an error:true item, got id=%q", id)
 	}
@@ -43,7 +43,7 @@ func TestCreateEdgeLinkRejectsErrorItem(t *testing.T) {
 // still returns its id.
 func TestCreateEdgeLinkAcceptsSuccessItem(t *testing.T) {
 	s := massLinkStub(t, `{"data":[{"error":false,"data":{"id":"real-id"}}]}`)
-	id, err := s.createEdgeLink(context.Background(), "src-uuid", "tgt-uuid")
+	id, _, err := s.createEdgeLink(context.Background(), "src-uuid", "tgt-uuid")
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}

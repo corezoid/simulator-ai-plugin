@@ -31,7 +31,9 @@ func registerFileTools(s *server.MCPServer) {
 
 	s.AddTool(
 		mcp.NewTool("pushGraphFile",
-			mcp.WithDescription("Read <layerId>.yaml from the current working directory and sync it with the server layer: creates missing actors/edges, updates changed ones, removes extras. Updates the file in place with server-assigned UUIDs. An actor id that is a UUID refers to that existing actor: it is placed on the layer (and its title/data updated), not copied — use a local id (e.g. `order1`) to create a new actor."),
+			mcp.WithDescription("Read <layerId>.yaml from the current working directory and sync it with the server layer: creates missing actors/edges, updates changed ones, removes extras. Updates the file in place with server-assigned UUIDs. An actor id that is a UUID refers to that existing actor: it is placed on the layer (and its title/data updated), not copied — use a local id (e.g. `order1`) to create a new actor. "+
+				"Every edge is created as a link AND drawn on the layer (placed with both node laIds). Top-level keys are `layerId`, `actors`, `edges` only. "+
+				"Always read `warnings` and `edges.notPlaced` in the result: they report an edge that was linked but could not be drawn, a file with actors and no edges, and unknown keys such as `links:`."),
 			mcp.WithString("layerId", mcp.Description("Layer actor UUID — file <layerId>.yaml must exist in the current working directory."), mcp.Required()),
 		),
 		handlePushGraphFile,
