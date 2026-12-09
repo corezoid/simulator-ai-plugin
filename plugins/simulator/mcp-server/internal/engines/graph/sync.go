@@ -22,10 +22,12 @@ type GraphFile struct {
 	Actors  []GraphActor `yaml:"actors"`
 	Edges   []GraphEdge  `yaml:"edges"`
 
-	// Set by parseGraphFile only (unexported, so never marshalled): the
-	// top-level keys the format does not define, and whether `edges:` was
-	// written at all. Together they tell "this layer has no edges" apart from
-	// "the edge list is under a wrong key" (e.g. `links:`).
+	// Set by parseGraphFile only (unexported, so never marshalled): that the
+	// graph came from a file, the top-level keys the format does not define, and
+	// whether `edges:` was written at all. A file without an `edges:` key does
+	// not manage the layer's edges — only an explicit `edges: []` says "this
+	// layer has no edges" — and an unknown key (e.g. `links:`) is reported.
+	fromFile    bool
 	unknownKeys []string
 	hasEdgesKey bool
 	// unknown holds those keys' own YAML (key node, value node, …) so the
@@ -42,6 +44,7 @@ func parseGraphFile(raw []byte) (GraphFile, error) {
 	if err := yaml.Unmarshal(raw, &graph); err != nil {
 		return graph, err
 	}
+	graph.fromFile = true
 	var doc yaml.Node
 	if err := yaml.Unmarshal(raw, &doc); err != nil || len(doc.Content) == 0 || doc.Content[0].Kind != yaml.MappingNode {
 		return graph, nil //nolint:nilerr // not a mapping at the top: the typed parse above already accepted it
@@ -61,16 +64,36 @@ func parseGraphFile(raw []byte) (GraphFile, error) {
 	return graph, nil
 }
 
-// marshalGraphFile renders the graph back to YAML, keeping the unknown top-level
-// keys of the file it was parsed from (after the known ones).
+// managesEdges reports whether the graph's edge list is the truth for the layer
+// (so layer edges missing from it are removed in full sync). A file that has no
+// `edges:` key says nothing about edges; a graph built in code always does.
+func (g *GraphFile) managesEdges() bool {
+	return !g.fromFile || g.hasEdgesKey || len(g.Edges) > 0
+}
+
+// marshalGraphFile renders the graph back to YAML the way the file was written:
+// the unknown top-level keys it was parsed with are kept (after the known ones),
+// and a file that had no `edges:` key does not gain an `edges: []` — which the
+// next push would read as "remove every edge".
 func marshalGraphFile(graph *GraphFile) ([]byte, error) {
 	out, err := yaml.Marshal(graph)
-	if err != nil || len(graph.unknown) == 0 {
+	dropEdges := !graph.managesEdges()
+	if err != nil || (len(graph.unknown) == 0 && !dropEdges) {
 		return out, err
 	}
 	var doc yaml.Node
 	if err := yaml.Unmarshal(out, &doc); err != nil || len(doc.Content) == 0 || doc.Content[0].Kind != yaml.MappingNode {
 		return out, nil //nolint:nilerr // keep the plain rendering rather than fail the write-back
+	}
+	if dropEdges {
+		top := doc.Content[0].Content
+		kept := make([]*yaml.Node, 0, len(top))
+		for i := 0; i+1 < len(top); i += 2 {
+			if top[i].Value != "edges" {
+				kept = append(kept, top[i], top[i+1])
+			}
+		}
+		doc.Content[0].Content = kept
 	}
 	doc.Content[0].Content = append(doc.Content[0].Content, graph.unknown...)
 	withUnknown, err := yaml.Marshal(&doc)

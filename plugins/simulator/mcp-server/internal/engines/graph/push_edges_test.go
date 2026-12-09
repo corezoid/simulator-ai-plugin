@@ -338,6 +338,8 @@ func TestPushGraphUnknownKeyKeepsLayerEdges(t *testing.T) {
 		{"links: instead of edges:", "layerId: " + peLayer + "\n" + actors + "links:\n  - {source: " + peA + ", target: " + peB + "}\n",
 			0, "unknown top-level key(s) ignored: links"},
 		{"edges: [] deletes as before", "layerId: " + peLayer + "\n" + actors + "edges: []\n", 1, ""},
+		{"no edges key at all: edges are not managed by the file", "layerId: " + peLayer + "\n" + actors,
+			0, "the file has no `edges:` key, so the layer's 1 existing edge placement(s) were left untouched"},
 		{"unknown key next to a real edges list stays authoritative", "layerId: " + peLayer + "\n" + actors + "notes: hi\nedges: []\n",
 			1, "unknown top-level key(s) ignored: notes"},
 	}
@@ -386,5 +388,83 @@ func TestCreateEdgeLinkReportsInversion(t *testing.T) {
 				t.Errorf("inverted = %v, want %v", inverted, tc.inverted)
 			}
 		})
+	}
+}
+
+// TestMarshalGraphFileKeepsMissingEdgesKey: a file pushed without an `edges:`
+// key must not be written back with `edges: []` — the next push would read
+// that as "remove every edge on the layer".
+func TestMarshalGraphFileKeepsMissingEdgesKey(t *testing.T) {
+	cases := []struct {
+		name, yaml string
+		wantKey    bool
+	}{
+		{"no edges key", "layerId: l\nactors:\n  - {id: a, title: A}\n", false},
+		{"explicit empty list", "layerId: l\nactors: []\nedges: []\n", true},
+		{"edges listed", "layerId: l\nactors: []\nedges:\n  - {source: a, target: b}\n", true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			g, err := parseGraphFile([]byte(tc.yaml))
+			if err != nil {
+				t.Fatalf("parseGraphFile: %v", err)
+			}
+			out, err := marshalGraphFile(&g)
+			if err != nil {
+				t.Fatalf("marshalGraphFile: %v", err)
+			}
+			if got := strings.Contains(string(out), "edges:"); got != tc.wantKey {
+				t.Errorf("edges key written = %v, want %v:\n%s", got, tc.wantKey, out)
+			}
+			again, err := parseGraphFile(out)
+			if err != nil || again.managesEdges() != g.managesEdges() {
+				t.Errorf("round trip changed managesEdges (%v → %v, err %v)", g.managesEdges(), again.managesEdges(), err)
+			}
+		})
+	}
+	// A graph built in code (not parsed from a file) keeps managing edges.
+	if g := (GraphFile{LayerID: "l"}); !g.managesEdges() {
+		t.Error("a programmatic GraphFile must stay authoritative for edges")
+	}
+}
+
+// TestPushGraphPlacesManyEdgesAcrossBatches: more than one manage-layer batch
+// (50 items) of edges — every one of them carries both laIds.
+func TestPushGraphPlacesManyEdgesAcrossBatches(t *testing.T) {
+	const n = 60
+	actor := func(i int) string { return fmt.Sprintf("aaaaaaaa-0000-0000-0000-%012d", i) }
+	var nodes []string
+	g := GraphFile{LayerID: peLayer}
+	for i := 0; i <= n; i++ {
+		nodes = append(nodes, fmt.Sprintf(`{"id":%q,"laId":%d}`, actor(i), 100+i))
+		g.Actors = append(g.Actors, GraphActor{ID: actor(i)})
+		if i < n {
+			g.Edges = append(g.Edges, GraphEdge{Source: actor(i), Target: actor(i + 1)})
+		}
+	}
+	f := &pushFake{nodes: strings.Join(nodes, ",")}
+	res, err := f.serve(t).pushGraph(context.Background(), g, peLayer)
+	if err != nil {
+		t.Fatalf("pushGraph: %v", err)
+	}
+	if len(f.manage) != 2 || len(f.manage[0]) != 50 || len(f.manage[1]) != n-50 {
+		t.Fatalf("manage batches = %d (sizes differ from 50 + %d)", len(f.manage), n-50)
+	}
+	edges := f.edgeItems("create")
+	if len(edges) != n || res.EdgesCreated != n || res.EdgesNotPlaced != 0 {
+		t.Fatalf("placed %d edges, counted %d, not placed %d; want %d/%d/0", len(edges), res.EdgesCreated, res.EdgesNotPlaced, n, n)
+	}
+	seen := map[[2]int]bool{}
+	for _, e := range edges {
+		if e.Data.LaIDSrc == 0 || e.Data.LaIDTgt != e.Data.LaIDSrc+1 {
+			t.Errorf("edge laIds = %d→%d, want consecutive node placements", e.Data.LaIDSrc, e.Data.LaIDTgt)
+		}
+		seen[[2]int{e.Data.LaIDSrc, e.Data.LaIDTgt}] = true
+	}
+	if len(seen) != n {
+		t.Errorf("%d distinct placements, want %d", len(seen), n)
+	}
+	if f.nodeReads != 1 {
+		t.Errorf("layer nodes read %d times, want 1", f.nodeReads)
 	}
 }

@@ -1278,20 +1278,22 @@ func (s *GraphSyncer) pushGraph(ctx context.Context, graph GraphFile, layerID st
 			len(notPlaced), strings.Join(notPlaced, "; ")))
 	}
 
-	// A file with unknown top-level keys and no `edges:` key most likely spelled
-	// the edge list wrong (`links:`). Reading that as "the layer has no edges"
-	// would delete every edge on it, so the edges are left alone.
-	edgesAuthoritative := graph.hasEdgesKey || len(graph.unknownKeys) == 0
+	// A file without an `edges:` key does not manage the layer's edges: reading
+	// it as "the layer has no edges" would delete every edge on it — whether the
+	// key was left out or misspelled (`links:`). Only `edges: []` removes them.
+	edgesAuthoritative := graph.managesEdges()
 	if len(graph.unknownKeys) > 0 {
 		msg := fmt.Sprintf("unknown top-level key(s) ignored: %s — a graph file has only `layerId`, `actors` and `edges`",
 			strings.Join(graph.unknownKeys, ", "))
 		if !graph.hasEdgesKey {
-			msg += "; the file has no `edges:` key (rename the edge list to `edges:`), so no edge was created"
-			if !partialMode {
-				msg += " and the layer's existing edges were left untouched"
-			}
+			msg += "; if one of them is the edge list, rename it to `edges:`"
 		}
 		result.Warnings = append(result.Warnings, msg)
+	}
+	if !edgesAuthoritative && !partialMode && len(serverEdges) > 0 {
+		result.Warnings = append(result.Warnings, fmt.Sprintf(
+			"the file has no `edges:` key, so the layer's %d existing edge placement(s) were left untouched — "+
+				"list the edges under `edges:` to manage them, or write `edges: []` to remove them all", len(serverEdges)))
 	}
 	// Full-sync files only: a partial file (action: …) legitimately lists a few
 	// actors to update without restating the layer's edges.
