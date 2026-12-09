@@ -84,6 +84,15 @@ type Operation struct {
 	// Resolve, if set, runs before the request is assembled and may mutate args
 	// (e.g. resolve a friendly name to an id). A returned error aborts the call.
 	Resolve func(ctx context.Context, args map[string]any, c *apiclient.Client) error
+
+	// Finish, if set, runs after the request SUCCEEDED and returns the text the
+	// tool answers with (it gets the raw response and the call's args, InLocal
+	// ones included). It is for a follow-up the operation owes the caller — e.g.
+	// createLink drawing the new edge on a layer. The primary request has already
+	// taken effect, so Finish cannot fail the call: a follow-up problem is
+	// reported inside the returned body. Return resp unchanged to stay
+	// byte-compatible with a plain call.
+	Finish func(ctx context.Context, args map[string]any, c *apiclient.Client, resp []byte) []byte
 }
 
 // fieldFilterParam returns the standard `filter` query parameter for read
@@ -306,6 +315,9 @@ func makeHandlerCtxAware(c *apiclient.Client, op Operation, adjust func(context.
 		resp, err := c.Do(ctx, op.Method, path, query, reqBody)
 		if err != nil {
 			return mcp.NewToolResultError(fmt.Sprintf("[Error] %s: %v", op.Name, err)), nil
+		}
+		if op.Finish != nil {
+			resp = op.Finish(ctx, args, c, resp)
 		}
 		return mcp.NewToolResultText(string(resp)), nil
 	}
