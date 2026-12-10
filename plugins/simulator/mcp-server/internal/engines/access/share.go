@@ -191,6 +191,14 @@ type verdict struct {
 //   - before the task is queued, the API raises the request to all three when a
 //     user grantee manages the workspace.
 //
+// The clip is the union of the sharer's rules on the object: their own, their
+// groups', and the form-wide rules that name them. The `privs` an actor reports
+// for the caller cover the first two, and the form-wide ones only when there
+// are no others — so the real clip can be wider than `privs` exactly when the
+// form carries form-wide rules. A clipped share is therefore taken as settled
+// (the stored row equals request ∧ privs) only when no form-wide rule could
+// widen the clip for a privilege the request asks for.
+//
 // So a row that already equals the request can still be rewritten. The
 // grantee's role settles the last point: for a manager the forecast uses the
 // raised request, for a member or guest the request as sent. Only when the role
@@ -210,13 +218,14 @@ func predict(o *object, c ruleChange, who caller) verdict {
 		// The grantee owns the object: the worker writes full privileges.
 		return verdict{changes: rule == nil || rule.Privs.privs != fullPrivs || rule.staleOrders()}
 	}
-	clip := fullPrivs
+	clip, widest := fullPrivs, fullPrivs
 	if !who.isOwner() {
 		if o.CallerPrivs == nil {
 			// Unknown clipping: any stored privilege might be removed.
 			return verdict{changes: true, downgrade: rule != nil}
 		}
 		clip = *o.CallerPrivs
+		widest = privs{View: clip.View || o.FormRules.View, Modify: clip.Modify || o.FormRules.Modify, Remove: clip.Remove || o.FormRules.Remove}
 		if clip.none() {
 			// The worker passes over the object; counted as a change all the same,
 			// because the caller's privileges as reported here are an approximation.
@@ -238,7 +247,10 @@ func predict(o *object, c ruleChange, who caller) verdict {
 	}
 	v := verdict{changes: true, downgrade: existing.exceeds(most)}
 	v.mayReduce = !v.downgrade && existing.exceeds(least)
-	if existing == want && least == want && !rule.staleOrders() && !managerPossible {
+	// Unchanged when the stored row is what the worker will write: the request
+	// clipped to the sharer's privileges, with no form-wide rule that could
+	// make the worker's clip wider than the one read here.
+	if existing == least && want.and(widest) == least && !rule.staleOrders() && !managerPossible {
 		v.changes = false
 	}
 	return v

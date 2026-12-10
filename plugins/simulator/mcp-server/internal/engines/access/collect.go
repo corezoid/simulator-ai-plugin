@@ -31,7 +31,7 @@ const (
 
 	// nodeFilter keeps only the fields the preflight reads. Without it every
 	// node carries its whole form data.
-	nodeFilter = "id,accId,title,formId,formTitle,formType,ownerId,owner,access,privs,accessDenied,laId"
+	nodeFilter = "id,accId,title,formId,formTitle,formType,ownerId,owner,access,defaultAccess,privs,accessDenied,laId"
 
 	formTypeSystem = "system"
 
@@ -116,9 +116,11 @@ type apiNode struct {
 	Owner     *struct {
 		Nick string `json:"nick"`
 	} `json:"owner"`
-	Access       *[]accessRule `json:"access"`
-	Privs        *privs        `json:"privs"`
-	AccessDenied bool          `json:"accessDenied"`
+	Access *[]accessRule `json:"access"`
+	// DefaultAccess holds the rules on "all actors of this actor's form".
+	DefaultAccess *[]accessRule `json:"defaultAccess"`
+	Privs         *privs        `json:"privs"`
+	AccessDenied  bool          `json:"accessDenied"`
 }
 
 // grantee is who the share is for: exactly one of the two ids is set.
@@ -147,6 +149,9 @@ type object struct {
 	Owner   optInt
 	// OwnerNick is the owner's display name, when the response carries it.
 	OwnerNick string
+	// FormRules is the most the form-wide rules ("all actors of this form")
+	// give anyone; everything when they were not reported. See predict.
+	FormRules privs
 	// AccessKnown is false when the response carried no access list, so the
 	// grantee's current rule cannot be read.
 	AccessKnown bool
@@ -215,6 +220,14 @@ func newObject(n *apiNode, kind, layerID string, g grantee) object {
 	}
 	if n.Owner != nil {
 		o.OwnerNick = n.Owner.Nick
+	}
+	o.FormRules = privs{View: true, Modify: true, Remove: true}
+	if n.DefaultAccess != nil {
+		o.FormRules = privs{}
+		for i := range *n.DefaultAccess {
+			r := (*n.DefaultAccess)[i].Privs.privs
+			o.FormRules = privs{View: o.FormRules.View || r.View, Modify: o.FormRules.Modify || r.Modify, Remove: o.FormRules.Remove || r.Remove}
+		}
 	}
 	if n.Access == nil || n.AccessDenied {
 		return o

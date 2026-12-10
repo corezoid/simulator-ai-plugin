@@ -35,8 +35,9 @@ type fakeActor struct {
 	callerPrivs                    *privs // nil = full (or none when noView)
 	unreadable                     bool   // GET /actors/{id} answers 403
 	access                         map[int]privs
-	orders                         map[int]string // raw reactionOrders JSON per user
-	groups                         map[int]bool   // access ids that are group ids
+	orders                         map[int]string   // raw reactionOrders JSON per user
+	groups                         map[int]bool     // access ids that are group ids
+	formRules                      []map[string]any // rules on all actors of the actor's form
 }
 
 // fakeBackend is a minimal pong-server: one graph root, its layers, the actors
@@ -74,6 +75,9 @@ func newBackend(t *testing.T) *fakeBackend {
 func (b *fakeBackend) add(a *fakeActor) *fakeActor {
 	if a.access == nil {
 		a.access = map[int]privs{}
+	}
+	if a.formRules == nil {
+		a.formRules = []map[string]any{}
 	}
 	if a.formTitle == "" {
 		a.formTitle, a.formType = "Actor", "custom"
@@ -118,7 +122,7 @@ func (b *fakeBackend) nodeJSON(a *fakeActor) map[string]any {
 	}
 	m := map[string]any{
 		"id": a.id, "accId": "ws", "title": a.title, "formTitle": a.formTitle, "formType": a.formType,
-		"access": rules, "privs": cp,
+		"access": rules, "privs": cp, "defaultAccess": a.formRules,
 	}
 	if a.owner != 0 {
 		m["ownerId"] = a.owner
@@ -133,7 +137,12 @@ func (b *fakeBackend) cascade() {
 		if a == nil || a.noView {
 			return false
 		}
-		a.access[granteeN] = privs{View: true, Modify: true}
+		// Like the worker: the grant is clipped to the sharer's privileges.
+		clip := fullPrivs
+		if a.callerPrivs != nil {
+			clip = *a.callerPrivs
+		}
+		a.access[granteeN] = privs{View: true, Modify: true}.and(clip)
 		return true
 	}
 	grant(rootID)
@@ -1242,5 +1251,70 @@ func TestTokenKeyDerivation(t *testing.T) {
 	newProcess(t)
 	if string(first) == string(tokenKeyFor("", "https://api.example", "ws")) {
 		t.Error("a new process must draw a new fallback key")
+	}
+}
+
+func TestClippedShareConvergesToNoChange(t *testing.T) {
+	// The caller only has view on X (owned by 900). A view+modify share is
+	// clipped to view there. Once that is written, a repeat changes nothing and
+	// must not ask anyone again.
+	b := newBackend(t)
+	b.graph(1, 900)
+	b.granteeRoles = []int{3}
+	b.actors[nodeID(1)].callerPrivs = &privs{View: true}
+	h := &human{supported: true, accept: true}
+	s := connect(t, b, oauth, h)
+	res, text, isErr := s.share(nil)
+	if isErr || res.Mode != "applied" || len(h.prompts) != 1 || len(b.saves) != 1 {
+		t.Fatalf("first share: err=%t prompts=%d saves=%v text=%s", isErr, len(h.prompts), b.saves, text)
+	}
+	if got := b.actors[nodeID(1)].access[granteeN]; got != (privs{View: true}) {
+		t.Fatalf("the fake worker should have clipped the grant to view, got %+v", got)
+	}
+	again, _, _ := s.call(nil)
+	if again.WouldChange != 0 || again.AlreadyShared != 3 || again.ExpectedOwnerEmail.Total != 0 || again.NeedsHumanConfirmation {
+		t.Fatalf("repeat: wouldChange=%d alreadyShared=%d estimate=%+v", again.WouldChange, again.AlreadyShared, again.ExpectedOwnerEmail)
+	}
+	if again.WouldRefuse || len(again.PredictedDowngrades) != 0 {
+		t.Errorf("repeat must not be refused: %s", again.RefusalReason)
+	}
+	// And applying the repeat asks nobody.
+	if _, _, isErr := s.call(map[string]any{"confirm": true, "confirmToken": again.ConfirmToken}); isErr || len(h.prompts) != 1 {
+		t.Errorf("repeat apply: err=%t prompts=%d, want no new prompt", isErr, len(h.prompts))
+	}
+}
+
+func TestClippedShareIsNotSettledWhenFormRulesCouldWidenTheClip(t *testing.T) {
+	// X's form has a rule on "all actors of the form" that grants modify. If it
+	// names the caller or one of their groups, the worker's clip includes modify
+	// although `privs` shows view only — the row would then be rewritten. That
+	// cannot be ruled out from here, so the row counts as a change.
+	b := newBackend(t)
+	b.graph(1, 900)
+	b.granteeRoles = []int{3}
+	x := b.actors[nodeID(1)]
+	x.callerPrivs = &privs{View: true}
+	x.access[granteeN] = privs{View: true}
+	for _, id := range []string{rootID, layerA} {
+		b.actors[id].access[granteeN] = privs{View: true, Modify: true}
+	}
+	formRule := func(p privs) []map[string]any {
+		return []map[string]any{{"userId": 555, "userType": "group", "saId": 55, "privs": p}}
+	}
+	x.formRules = formRule(privs{View: true, Modify: true})
+	res, _, _ := connect(t, b, oauth, nil).call(nil)
+	if res.WouldChange != 1 || res.ExpectedOwnerEmail.Total != 1 {
+		t.Errorf("a form-wide modify rule: wouldChange=%d total=%d, want 1 and 1", res.WouldChange, res.ExpectedOwnerEmail.Total)
+	}
+	// A form-wide rule that adds nothing the request asks for does not matter.
+	x.formRules = formRule(privs{View: true, Remove: true})
+	res, _, _ = connect(t, b, oauth, nil).call(nil)
+	if res.WouldChange != 0 || res.ExpectedOwnerEmail.Total != 0 {
+		t.Errorf("an irrelevant form-wide rule: wouldChange=%d total=%d, want 0 and 0", res.WouldChange, res.ExpectedOwnerEmail.Total)
+	}
+	// Asking for remove as well brings that rule back into play.
+	res, _, _ = connect(t, b, oauth, nil).call(map[string]any{"privs": map[string]any{"view": true, "modify": true, "remove": true}})
+	if res.ExpectedOwnerEmail.Total != 1 {
+		t.Errorf("request with remove: total=%d, want 1", res.ExpectedOwnerEmail.Total)
 	}
 }
