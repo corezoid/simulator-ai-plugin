@@ -94,6 +94,9 @@ the owner and whoever has `view` on the chat; a row of other privs without `view
   refuses the write silently — re-read the chat's access rules to confirm the share landed.
 - A caller on a workspace API key (`SIMULATOR_API_SECRET`) is not held to the share and
   owner rules; the default OAuth sign-in is. The `chatType` checks hold for both.
+- A Graph/Layer share with `recursive` (the default) does **not** cascade into direct chats: the
+  access-rules worker skips them, as sim-api does. Sharing a layer never adds anyone to the p2p
+  chats placed on it, and no error tells the caller.
 - A group chat has no such limit.
 
 ## Participants = access-rule members

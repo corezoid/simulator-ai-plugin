@@ -180,8 +180,9 @@ conversation back: `getReactions(actorId="<chatId>", view="flat", orderValue="AS
 - **A direct (p2p) chat keeps its two people** — the owner and whoever has `view`. `updateActor` on a
   p2p chat is refused with **403** when it changes `data.chatType` away from `p2p` or makes an actor
   with more than two people a p2p chat. A share is refused (400) when it would add a third person or
-  a group, give privs without `view` to an outsider, or take the peer out (a `delete` or a grant
-  without `view` for one of the two). To add people, create a group chat instead. Do not retry a
+  a group, give privs without `view` to an outsider, or take the peer out while only two are left
+  (a `delete` or a grant without `view` for one of the two); a chat that already holds more people
+  (legacy, case chat) can only shrink. To add people, create a group chat instead. Do not retry a
   refused call. The 400 is an early answer: the worker can still refuse later with 200 + `taskId`,
   so re-read the access rules after a share. A workspace API key is not held to the share rule.
 - A chat needs `chatType` set; an Events actor without it is a plain event/meeting, and
