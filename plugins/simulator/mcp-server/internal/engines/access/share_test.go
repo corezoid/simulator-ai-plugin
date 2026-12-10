@@ -312,8 +312,17 @@ type session struct {
 	auth string
 }
 
+// connect opens a session on a server whose operator allows confirmed
+// e-mailing shares (SIMULATOR_SHARE_EMAILS=ask); connectPolicy picks the
+// setting, "" being the unset default.
 func connect(t *testing.T, b *fakeBackend, auth string, h *human) *session {
 	t.Helper()
+	return connectPolicy(t, b, auth, h, policyAsk)
+}
+
+func connectPolicy(t *testing.T, b *fakeBackend, auth string, h *human, policy string) *session {
+	t.Helper()
+	t.Setenv(EnvShareEmails, policy)
 	srv := httptest.NewServer(http.HandlerFunc(b.handler))
 	t.Cleanup(srv.Close)
 	prevStateless, prevPoll := ecore.IsStateless(), pollInterval
@@ -1169,6 +1178,7 @@ func newProcess(t *testing.T) {
 }
 
 func TestConfirmTokenSurvivesAnotherProcessOfTheSameCaller(t *testing.T) {
+	t.Setenv(EnvShareEmails, policyAsk) // an API-key instance counts every owner; the token check must be what refuses
 	b := newBackend(t)
 	b.graph(2, callerID)
 	b.actors[layerB] = nil
@@ -1363,5 +1373,122 @@ func TestSystemFormDefaultRuleDoesNotWidenTheClip(t *testing.T) {
 	}
 	if len(h.prompts) != 0 {
 		t.Errorf("dry runs must not prompt: %d", len(h.prompts))
+	}
+}
+
+func TestByDefaultAShareThatEmailsOwnersIsRefused(t *testing.T) {
+	// Unset, empty and anything that is not exactly "ask" mean refuse.
+	for _, setting := range []string{"", "refuse", "yes", "true", "1", "allow", "asks", "ask me"} {
+		for _, canAsk := range []bool{true, false} {
+			t.Run(fmt.Sprintf("%q/elicitation=%t", setting, canAsk), func(t *testing.T) {
+				b := newBackend(t)
+				b.graph(4, 900, 900, 901, callerID)
+				h := &human{supported: canAsk, accept: true}
+				s := connectPolicy(t, b, oauth, h, setting)
+
+				// The dry run says it up front, so the model need not try.
+				dry, text, isErr := s.call(nil)
+				if isErr {
+					t.Fatalf("dry run failed: %s", text)
+				}
+				if dry.EmailPolicy != policyRefuse || !dry.WouldRefuse || dry.NeedsHumanConfirmation || dry.ConfirmToken != "" {
+					t.Fatalf("policy=%q refuse=%t needsHuman=%t token=%q", dry.EmailPolicy, dry.WouldRefuse, dry.NeedsHumanConfirmation, dry.ConfirmToken)
+				}
+				for _, want := range []string{
+					"would e-mail 2 other people", "3 \"Access changed\" e-mail(s)", "nick900 (user 900): 2", "nick901 (user 901): 1",
+					"does not make shares that e-mail other people", "Simulator web UI", "SIMULATOR_SHARE_EMAILS=ask",
+				} {
+					if !strings.Contains(dry.RefusalReason, want) {
+						t.Errorf("refusalReason lacks %q: %s", want, dry.RefusalReason)
+					}
+				}
+				if !strings.Contains(dry.Next, "confirm=true would be refused") {
+					t.Errorf("next = %q", dry.Next)
+				}
+
+				// confirm is refused whatever is passed along.
+				for _, extra := range []map[string]any{
+					{},
+					{"confirmToken": "9999999999.deadbeef"},
+					{"emailPolicy": "ask", "SIMULATOR_SHARE_EMAILS": "ask", "shareEmails": "ask", "force": true},
+				} {
+					args := map[string]any{"confirm": true}
+					for k, v := range extra {
+						args[k] = v
+					}
+					_, text, isErr := s.call(args)
+					if !isErr || !strings.HasPrefix(text, "[Refused]") || !strings.Contains(text, "does not make shares that e-mail other people") {
+						t.Errorf("confirm %v: want the default refusal, got: %s", extra, text)
+					}
+				}
+				if len(h.prompts) != 0 {
+					t.Errorf("under the default nobody is asked, got %d prompt(s)", len(h.prompts))
+				}
+				b.noWrite(t)
+			})
+		}
+	}
+}
+
+func TestAskSettingIsReadCaseInsensitively(t *testing.T) {
+	for _, setting := range []string{"ask", "ASK", " Ask "} {
+		b := newBackend(t)
+		b.graph(1, 900)
+		h := &human{supported: true, accept: true}
+		res, text, isErr := connectPolicy(t, b, oauth, h, setting).share(nil)
+		if isErr || res.Mode != "applied" || res.EmailPolicy != policyAsk || len(h.prompts) != 1 || len(b.saves) != 1 {
+			t.Errorf("%q: err=%t mode=%q policy=%q prompts=%d saves=%v text=%s", setting, isErr, res.Mode, res.EmailPolicy, len(h.prompts), b.saves, text)
+		}
+	}
+}
+
+func TestShareThatEmailsNobodyWorksUnderEitherSetting(t *testing.T) {
+	for _, setting := range []string{"", "refuse", "ask"} {
+		b := newBackend(t)
+		b.graph(3, callerID)
+		h := &human{supported: false}
+		s := connectPolicy(t, b, oauth, h, setting)
+		dry, _, _ := s.call(nil)
+		if dry.WouldRefuse || dry.NeedsHumanConfirmation || dry.ConfirmToken == "" {
+			t.Fatalf("%q: refuse=%t (%s) needsHuman=%t", setting, dry.WouldRefuse, dry.RefusalReason, dry.NeedsHumanConfirmation)
+		}
+		res, text, isErr := s.call(map[string]any{"confirm": true, "confirmToken": dry.ConfirmToken})
+		if isErr || res.Mode != "applied" || len(b.saves) != 1 || len(h.prompts) != 0 {
+			t.Errorf("%q: err=%t mode=%q saves=%v text=%s", setting, isErr, res.Mode, b.saves, text)
+		}
+	}
+}
+
+func TestDefaultRefusalCountsAnUnknownOwnerAsAtLeastOnePerson(t *testing.T) {
+	b := newBackend(t)
+	b.graph(2, 900, 0) // one actor of 900, one whose owner is not reported
+	dry, _, _ := connectPolicy(t, b, oauth, nil, "").call(nil)
+	if !dry.WouldRefuse || !strings.Contains(dry.RefusalReason, "at least 2 other people") ||
+		!strings.Contains(dry.RefusalReason, "owner not determined: 1") {
+		t.Errorf("refusalReason = %s", dry.RefusalReason)
+	}
+	b.noWrite(t)
+}
+
+func TestDefaultRefusalExplainsAnAPIKeyCount(t *testing.T) {
+	// With an API key the caller is not identifiable, so even a graph that is
+	// entirely the caller's own counts as e-mails and is refused by default.
+	// The refusal has to say why, or it reads as a wrong count.
+	b := newBackend(t)
+	b.graph(2, callerID)
+	s := connectPolicy(t, b, "Bearer key", &human{supported: true, accept: true}, "")
+	dry, _, _ := s.call(nil)
+	if !dry.WouldRefuse || !strings.Contains(dry.RefusalReason, "API key") || !strings.Contains(dry.RefusalReason, "an OAuth login does") {
+		t.Fatalf("refuse=%t reason=%s", dry.WouldRefuse, dry.RefusalReason)
+	}
+	_, text, isErr := s.call(map[string]any{"confirm": true})
+	if !isErr || !strings.Contains(text, "API key") {
+		t.Errorf("confirm: %s", text)
+	}
+	b.noWrite(t)
+	// The same graph with an OAuth login is the caller's own: it just shares.
+	res, text, isErr := connectPolicy(t, b, oauth, nil, "").share(nil)
+	if isErr || res.Mode != "applied" {
+		t.Errorf("OAuth: err=%t text=%s", isErr, text)
 	}
 }

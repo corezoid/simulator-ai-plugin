@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"sort"
 	"strconv"
 	"strings"
@@ -27,13 +28,34 @@ import (
 // therefore 500 e-mails to one person.
 //
 // The tool is built so that the model cannot talk itself past that. A share
-// that e-mails nobody just runs. A share that would e-mail anyone is put to the
-// person at the client through MCP elicitation, naming every owner and count,
-// and is written only on their explicit yes; a client that cannot ask means no
-// write. No argument stands in for that answer. Besides: the caller's own
+// that e-mails nobody just runs. A share that would e-mail anyone is refused,
+// in the dry run already, unless the server operator has opted in with
+// SIMULATOR_SHARE_EMAILS=ask. Then it is put to the person at the client
+// through MCP elicitation, naming every owner and count, and is written only
+// on their explicit yes; a client that cannot ask means no write. No argument
+// stands in for the setting or for that answer. Besides: the caller's own
 // actors are recognised only from the token, a write needs a token issued by a
 // dry run whose forecast still holds, and anything the preflight cannot
 // establish (an unreadable layer, a rule that might be reduced) blocks it.
+
+// EnvShareEmails is the operator's setting for shares that would e-mail the
+// owners of actors in the graph: "refuse" — the default, and the meaning of an
+// empty or unknown value — or "ask". It is read from the server's environment
+// (which holds the .env file loaded at start), never from a tool argument.
+const EnvShareEmails = "SIMULATOR_SHARE_EMAILS"
+
+const (
+	policyRefuse = "refuse"
+	policyAsk    = "ask"
+)
+
+// emailPolicy returns the setting in force. Only the exact word "ask" opts in.
+func emailPolicy() string {
+	if strings.EqualFold(strings.TrimSpace(os.Getenv(EnvShareEmails)), policyAsk) {
+		return policyAsk
+	}
+	return policyRefuse
+}
 
 const (
 	// The wait stays under the tool-call timeout of common MCP clients; the
@@ -115,8 +137,12 @@ type result struct {
 	WouldChange        int           `json:"wouldChange"`
 	AlreadyShared      int           `json:"alreadyShared"`
 	ExpectedOwnerEmail emailEstimate `json:"expectedOwnerEmails"`
-	// NeedsHumanConfirmation is true when the share would e-mail anyone:
-	// confirm=true then asks the person at the client and writes only on yes.
+	// EmailPolicy is what this server does with a share that would e-mail
+	// anyone: "refuse" (the default) or "ask" (the operator opted in).
+	EmailPolicy string `json:"emailPolicy"`
+	// NeedsHumanConfirmation is true when the share would e-mail anyone and
+	// the policy is "ask": confirm=true then asks the person at the client and
+	// writes only on yes. Under "refuse" such a share has wouldRefuse instead.
 	NeedsHumanConfirmation bool `json:"needsHumanConfirmation"`
 	// HumanConfirmation is "accepted" on an applied share that had to ask.
 	HumanConfirmation string   `json:"humanConfirmation,omitempty"`
@@ -391,6 +417,8 @@ func baseResult(snap *snapshot, p *params, who caller) *result {
 		res.NotReached = res.NotReached[:listCap]
 	}
 	estimate(snap, []ruleChange{{Grantee: p.Grantee, Privs: p.Privs, Manager: p.Role.Manager}}, who, res)
+	res.EmailPolicy = emailPolicy()
+	res.NeedsHumanConfirmation = res.ExpectedOwnerEmail.Total > 0 && res.EmailPolicy == policyAsk
 	if who.Source != "token" {
 		res.Caller.Note = unknownCallerNote
 	}
@@ -413,6 +441,18 @@ func refusal(snap *snapshot, p *params, res *result) string {
 		return "you have no modify access to the root, so the backend would reject the share (403). " +
 			"Ask its owner to share it, or use requestAccess with modify=true."
 	}
+	if est := &res.ExpectedOwnerEmail; est.Total > 0 && res.EmailPolicy != policyAsk {
+		why := fmt.Sprintf("this share would e-mail %s: %d \"Access changed\" e-mail(s) — %s — and notify=false does not "+
+			"suppress them. This server does not make shares that e-mail other people; no argument changes that. "+
+			"Tell the user these numbers and that the share can be made by a person in the Simulator web UI, or that the server "+
+			"operator can allow such shares, each one confirmed by the user, by setting %s=ask in the server's environment. "+
+			"Do not use saveAccessRules or bulkSaveAccessRules instead: they send the same e-mails.",
+			peopleText(est), est.Total, ownersText(est), EnvShareEmails)
+		if res.Caller.Note != "" {
+			why += " " + res.Caller.Note // an API key: the caller's own actors are in that count
+		}
+		return why
+	}
 	if n := len(res.PredictedDowngrades); n > 0 {
 		d := res.PredictedDowngrades[0]
 		return fmt.Sprintf("this share would REDUCE the grantee's existing access on %d object(s) (see predictedDowngrades; first: %s %q): "+
@@ -431,6 +471,34 @@ func ownerLabel(oc *ownerCount) string {
 		return fmt.Sprintf("%s (user %d)", oc.Nick, oc.OwnerID)
 	}
 	return fmt.Sprintf("user %d", oc.OwnerID)
+}
+
+// ownersText lists who gets how many e-mails, on one line.
+func ownersText(est *emailEstimate) string {
+	parts := make([]string, 0, len(est.ByOwner))
+	for i := range est.ByOwner {
+		if i == promptOwnerCap {
+			parts = append(parts, fmt.Sprintf("and %d more owner(s)", len(est.ByOwner)-i))
+			break
+		}
+		parts = append(parts, fmt.Sprintf("%s: %d", ownerLabel(&est.ByOwner[i]), est.ByOwner[i].Count))
+	}
+	return strings.Join(parts, "; ")
+}
+
+// peopleText says how many people the e-mails go to. Actors whose owner could
+// not be read are counted as one more person, which is the least it can be.
+func peopleText(est *emailEstimate) string {
+	n, atLeast := len(est.ByOwner), ""
+	for i := range est.ByOwner {
+		if est.ByOwner[i].Unknown {
+			atLeast = "at least "
+		}
+	}
+	if n == 1 {
+		return atLeast + "1 other person"
+	}
+	return fmt.Sprintf("%s%d other people", atLeast, n)
 }
 
 func plural(n int, word string) string {

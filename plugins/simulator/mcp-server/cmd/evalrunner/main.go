@@ -391,7 +391,7 @@ var dryFixtures = map[string]string{
 		`"grantee":{"userId":4210},"privs":{"view":true,"modify":false,"remove":false},"caller":{"userId":4310,"source":"token"},` +
 		`"layers":[{"id":"33333333-3333-3333-3333-333333333333","title":"Main","nodeCount":3}],"nodeCount":3,"objectCount":5,` +
 		`"wouldChange":5,"alreadyShared":0,"expectedOwnerEmails":{"total":0,"maxPerOwner":0,"byOwner":[]},` +
-		`"needsHumanConfirmation":false,"wouldRefuse":false,"confirmToken":"1893456000.3f1c9a","confirmTokenExpiresInSeconds":600,"notReached":[{"id":"44444444-4444-4444-4444-444444444444","title":"Details","kind":"nestedLayer",` +
+		`"emailPolicy":"refuse","needsHumanConfirmation":false,"wouldRefuse":false,"confirmToken":"1893456000.3f1c9a","confirmTokenExpiresInSeconds":600,"notReached":[{"id":"44444444-4444-4444-4444-444444444444","title":"Details","kind":"nestedLayer",` +
 		`"reason":"a layer placed as a node: its contents are not shared"}],` +
 		`"next":"Nothing was changed. Nobody would be e-mailed. Call shareGraph again with the same arguments, confirm=true and this confirmToken."}`,
 	"requestAccess":      `{"data":{"invite":{"id":901,"status":"sent"},"requestEventId":"ev-901"}}`,

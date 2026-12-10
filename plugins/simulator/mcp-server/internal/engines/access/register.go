@@ -15,9 +15,12 @@ const shareGraphDesc = "Share a graph (or one layer) WITH its contents — the o
 	"these), predictedSkipped (nodes you hold no access to, which the backend passes over silently), notReached (nested " +
 	"layers/graphs, non-layer children) and a confirmToken. " +
 	"To apply, call again with the same arguments, confirm=true and that confirmToken. If nobody would be e-mailed it just " +
-	"shares. If the share would e-mail other people (owners of actors in the graph), the USER is asked directly by the " +
-	"client to confirm, and nothing is written unless they accept; on a client that cannot ask, the share is refused and has " +
-	"to be made by a person in the Simulator UI — no argument bypasses this, so do not look for one. " +
+	"shares. If the share would e-mail other people (owners of actors in the graph) it is REFUSED by default: the dry run " +
+	"already says so (wouldRefuse=true, emailPolicy=\"refuse\", no confirmToken), so do not try confirm — tell the user the " +
+	"counts and that the share has to be made by a person in the Simulator UI. No argument changes this, so do not look " +
+	"for one. Only when the server operator has set SIMULATOR_SHARE_EMAILS=ask (emailPolicy=\"ask\") is such a share put " +
+	"to the USER, who is asked directly by the client to confirm; nothing is written unless they accept, and a client that " +
+	"cannot ask gets a refusal. " +
 	"It also refuses when part of the graph cannot be read, when the share would reduce access the grantee already holds, " +
 	"when the grantee is a group without allowGroup=true, or when the graph changed since the dry run (run the dry run again). " +
 	"After a refusal do not fall back to saveAccessRules or bulkSaveAccessRules: they send the same e-mails and ask nobody. " +
