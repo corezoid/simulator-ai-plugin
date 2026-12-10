@@ -4,8 +4,9 @@
 
 ### Added
 - `shareGraph` shares a graph or a layer with everything placed on it: it shows first what will
-  change and who would get an "Access changed" e-mail, asks the user to confirm when anyone would,
-  makes one save and reports what is and is not covered. The confirm token is bound to the caller's
+  change and who would get an "Access changed" e-mail, makes one save and reports what is and is not
+  covered. A share that would e-mail anyone is refused by default; `SIMULATOR_SHARE_EMAILS=ask` on
+  the server has the user asked to confirm it instead. The confirm token is bound to the caller's
   credential, API origin and workspace, so it holds across server processes of the same caller.
 - Smart Form skills cover control-cdu v0.53.2: `extra.ignoreFormValidity` on a `default` button
   (and the automatic disabling by form validity it turns off), `[h1]`…`[h6]` heading tags for

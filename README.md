@@ -223,6 +223,7 @@ token is sent as `Simulator <jwt>`; it is ignored entirely when `SIMULATOR_API_S
 | `SIMULATOR_ACCOUNT_URL`       | No       | Override the profile's OAuth account (SA) URL                                |
 | `SIMULATOR_OAUTH_CLIENT_ID`   | No       | OAuth2 client ID — on-prem deployments with a custom authorization server should set this to their own client ID; cloud (account.corezoid.com) users do not need it |
 | `SIMULATOR_ALLOW_INSECURE_API_SECRET` | No | Allow `SIMULATOR_API_SECRET` to be sent over plaintext HTTP to a non-local host. Without it the server refuses to start in that configuration (loopback is always exempt). Parsed as a **boolean** — `1`/`true` opens it, `0`/`false`/anything unparseable keeps the guard closed |
+| `SIMULATOR_SHARE_EMAILS`      | No       | What `shareGraph` does with a share that would send "Access changed" e-mails to the owners of actors in the graph: `refuse` (default, also for an empty or unknown value) — nothing is shared; `ask` — the user is asked to confirm through the client. Server-side only: it cannot be passed as a tool argument |
 | `SIMULATOR_ANALYTICS_DISABLED` | No      | Set to any non-empty value to opt out of anonymous tool-call telemetry     |
 | `SIMULATOR_ANALYTICS_ENDPOINT` | No      | Override the telemetry ingest endpoint (built-in default: the Corezoid team's public analytics process) |
 | `SIMULATOR_ANALYTICS_CONV_ID`  | No      | Override the telemetry `conv_id` (default `1852976`)                       |
@@ -324,7 +325,7 @@ the actor/node items.)
 | `getAllLayerPlacements`  | Return every actor placement on a layer in one paginated call                                        |
 | `compactGraphLayout`     | Auto-layout a layer into domain-clustered grids (replaces the pull → edit → push loop)               |
 | `pruneLongEdges`         | Delete edges longer than a distance threshold; preserves hierarchy edges                             |
-| `shareGraph`             | Share a graph (or one layer) with everything placed on it: a dry run shows the objects, the "Access changed" e-mails each owner would get and what the share will not reach; applying asks the user to confirm when anyone would be e-mailed, makes one save and reports covered / not covered |
+| `shareGraph`             | Share a graph (or one layer) with everything placed on it: a dry run shows the objects, the "Access changed" e-mails each owner would get and what the share will not reach; applying makes one save and reports covered / not covered. A share that would e-mail anyone is refused by default; with `SIMULATOR_SHARE_EMAILS=ask` the user is asked to confirm it instead |
 | `uploadActorPicture` / `uploadActorPictureBulk` | Set actor pictures from URL / file / base64; auto-rasterise SVG → PNG; bulk dedupes by SHA-256 |
 | `createSmartForm`        | Create a new Smart Form actor with develop + production environments                                 |
 | `updateSmartFormEnv`     | Update Corezoid credentials bound to a Smart Form environment (develop or production)                |
