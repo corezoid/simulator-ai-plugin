@@ -49,9 +49,11 @@ colleague 400 e-mails, and `notify=false` does not change that.
 
 ## Share a graph with its contents
 
-Use the **`shareGraph`** tool. It first shows what will happen; if sharing would e-mail other
-people (owners of actors in the graph), the user is asked to confirm; otherwise it just
-shares. It makes exactly one write.
+Use the **`shareGraph`** tool. It first shows what will happen. If nobody would be e-mailed
+it shares, with exactly one write. If sharing would e-mail other people (owners of actors in
+the graph) it refuses by default: that share is for a person to make in the web UI. A server
+operator can change the default so that the user is asked to confirm instead (see
+`SIMULATOR_SHARE_EMAILS` below).
 
 1. **Finish building.** A share is a snapshot.
 2. **Dry run (read-only).** `shareGraph(rootId, userId, privs)` with the default
@@ -67,8 +69,9 @@ shares. It makes exactly one write.
      (`expectedOwnerEmails`). An actor whose owner cannot be read counts as someone else's.
      The caller is recognised from the OAuth token only; with an API key every owned actor
      counts;
-   - lists `predictedSkipped`, `predictedDowngrades`, `notReached`, `incomplete`, and returns
-     a `confirmToken`.
+   - lists `predictedSkipped`, `predictedDowngrades`, `notReached`, `incomplete`, states the
+     server's `emailPolicy`, and returns a `confirmToken` — or, when the share cannot be
+     applied, `wouldRefuse: true` with the reason and no token.
 3. **Apply.** The same call with `confirm=true` and the `confirmToken` repeats the dry run
    and then:
    - refuses when the token is missing, older than 10 minutes, or the forecast is no longer
@@ -77,12 +80,13 @@ shares. It makes exactly one write.
      privileges would take a privilege away from the grantee, when the caller lacks modify on
      the root, or when the grantee is a group without `allowGroup=true`;
    - with **no** owner e-mail forecast, saves;
-   - with **one or more**, asks the person at the client (an MCP confirmation prompt naming
-     the graph, the grantee and every owner with their e-mail count) and saves only on an
-     explicit accept, after reading the graph once more: if the forecast moved while the
-     prompt was open, nothing is written and the fresh dry run is returned. A client that
-     cannot show the prompt gets a refusal: the share is then for a person to make in the web
-     UI. No argument replaces the prompt.
+   - with **one or more**, refuses by default, naming every owner with their e-mail count;
+   - with one or more and `SIMULATOR_SHARE_EMAILS=ask`, asks the person at the client (an MCP
+     confirmation prompt naming the graph, the grantee and every owner with their e-mail
+     count) and saves only on an explicit accept, after reading the graph once more: if the
+     forecast moved while the prompt was open, nothing is written and the fresh dry run is
+     returned. A client that cannot show the prompt gets a refusal. No argument replaces the
+     setting or the prompt.
    The save is one rule on the root with `notify=false`. No bulk call, no per-node loop.
 4. **Verify.** The tool re-reads every object for up to about 20 seconds and returns
    `coveredCount`, `partial` (clipped privileges) and `notCovered`. With `timedOut` the
@@ -102,6 +106,13 @@ shares. It makes exactly one write.
 | `callerUserId` | Informational, echoed back; never changes the count. |
 | `waitSeconds` | How long an applied share waits for the cascade (default 20, max 25). |
 
+Server setting `SIMULATOR_SHARE_EMAILS` — what to do with a share that would e-mail the
+owners of actors in the graph. `refuse` (the default, also for an empty or unrecognised value):
+nothing is written, and the dry run already reports `wouldRefuse`. `ask`: the user is asked to
+confirm through the client. It is read from the MCP server's environment (or its `.env`, which
+is loaded when the server starts), is set by whoever runs the server, and cannot be passed as
+a tool argument. The result shows the value in force as `emailPolicy`.
+
 Limits: a graph of more than 5000 objects is refused (share it layer by layer). Lists in the
 result are capped at 200 entries, with the full counts kept. The token's key is derived from the caller's credential, the API base URL and the
 workspace, so any server process acting for the same caller accepts it (other replicas of a
@@ -117,7 +128,8 @@ the workspace's access webhook processes, if any are configured. Neither is gate
 
 ### What is not protected
 
-`shareGraph` is the protected path: it counts the owner e-mails and puts them to the user.
+`shareGraph` is the protected path: it counts the owner e-mails and refuses the share, or,
+where the operator allows it, puts them to the user.
 The other access tools — `saveAccessRules`, `bulkSaveAccessRules`, the template and account
 saves — are forwarded to the backend as they are; the MCP server does not gate them, and a
 save or delete on a graph root, on a layer, or over many actors e-mails owners without anyone
@@ -146,8 +158,10 @@ reading "owner or admin" as holding it and "member or guest" as not is an assump
 the default roles, and any other role is treated as unreadable.
 
 API-key sessions: the key does not tell the server who the caller is, so the caller's own
-actors cannot be told apart from other people's and every owned actor is counted. The dry
-run says so in `caller.note`.
+actors cannot be told apart from other people's and every owned actor is counted. Under the
+default setting such a session is therefore refused for any graph that holds an owned actor,
+its own included; an OAuth login removes the limitation. The dry run says so in `caller.note`
+and in the refusal.
 
 Workspace owner as caller: the worker neither skips objects nor clips privileges for the
 owner. The server reads the caller's role from the workspace list; for the owner, and when the

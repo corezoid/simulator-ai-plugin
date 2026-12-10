@@ -22,13 +22,13 @@ description: >
 > `requestAccess`. Call them by these exact names.
 
 > **Three rules before any grant.**
-> 1. **A graph or a layer is shared with `shareGraph`** — it shows what will happen first and
->    asks the user itself when other people would be e-mailed.
+> 1. **A graph or a layer is shared with `shareGraph`** — it shows what will happen first and,
+>    by default, refuses a share that would e-mail other people.
 >    Never `bulkSaveAccessRules`, never a loop of `saveAccessRules` over the nodes.
 > 2. **Every changed actor that someone else owns e-mails its owner** ("Access changed:
 >    \<title\>"). `notify=false` does **not** stop that e-mail. This holds for any access
 >    change on an actor — single, bulk, or a graph/layer cascade. Only `shareGraph` counts them
->    and asks the user. Before any other change that touches actors owned by other people,
+>    and stops. Before any other change that touches actors owned by other people,
 >    tell the user how many owners will be e-mailed and ask; never loop or bulk over many
 >    such actors without their explicit OK.
 > 3. **Never grant to a group without asking the user** — a group rule reaches every member.
@@ -155,9 +155,11 @@ nothing (read from the backend code, not yet confirmed live). Use `shareGraph`.
 rule on the graph actor alone does not guarantee that: nodes the cascade skipped show up as
 grey "Access Denied" placeholders. Use **`shareGraph`**.
 
-**How it behaves:** `shareGraph` first shows what will happen. If sharing would e-mail other
-people (the owners of actors in the graph), the user is asked to confirm; otherwise it just
-shares.
+**How it behaves:** `shareGraph` first shows what will happen. If nobody would be e-mailed,
+it shares. If sharing would e-mail other people (the owners of actors in the graph), it
+**refuses by default** — such a share is for a person to make in the Simulator web UI. Only
+where the server operator has switched it on (`emailPolicy: "ask"` in the result) is the user
+asked to confirm instead.
 
 ```
 # 1. Dry run (default) — reads only, changes nothing, returns a confirmToken:
@@ -177,18 +179,27 @@ shareGraph(rootId="<same>", userId=4210,
   `total`). Say it in plain words before applying.
 - `predictedSkipped` — nodes you have no access to; the backend will pass over them.
 - `notReached` — nested layers/graphs placed as nodes and non-layer actors linked to the root.
-- `wouldRefuse` / `refusalReason` — the share cannot be applied as asked (see below).
+- `wouldRefuse` / `refusalReason` — the share cannot be applied as asked (see below). When
+  it is true, do not call `confirm=true`: tell the user the reason.
+- `emailPolicy` — `"refuse"` (default) or `"ask"`: what this server does with a share that
+  would e-mail other people.
 
 **c. Apply with the token.**
 - **Nobody would be e-mailed** → it shares straight away.
-- **Someone would be e-mailed** → the client shows the user a confirmation prompt listing
-  every owner and count. Only the user's own "yes" there proceeds. If they decline, stop —
-  do not retry and do not share another way.
-- **The client cannot show prompts** → the share is refused. Report the counts to the user
-  and tell them it has to be done by a person in the Simulator web UI (or from a client that
-  supports confirmation prompts). There is no argument that gets past this; do not look for
-  one, and do not fall back to `saveAccessRules` / `bulkSaveAccessRules` — they send the same
+- **Someone would be e-mailed, `emailPolicy: "refuse"` (the default)** → the dry run already
+  has `wouldRefuse: true` and no token. Tell the user who would be e-mailed and how many
+  times, and that the share has to be made by a person in the Simulator web UI. That is the
+  end of it: there is no argument that changes it, the setting belongs to the server operator
+  (`SIMULATOR_SHARE_EMAILS=ask` in the server's environment — mention it, do not try to set
+  it), and `saveAccessRules` / `bulkSaveAccessRules` are not a way round — they send the same
   e-mails without asking anyone.
+- **Someone would be e-mailed, `emailPolicy: "ask"`** → the client shows the user a
+  confirmation prompt listing every owner and count. Only the user's own "yes" there
+  proceeds. If they decline, stop — do not retry and do not share another way. A client that
+  cannot show prompts gets a refusal, as above.
+- **API-key session** — the server cannot tell which actors are yours, so it counts every
+  owned actor and, by default, refuses even a graph that is entirely the user's own. Say so;
+  an OAuth login (`login`) is what fixes it.
 
 **d. Other refusals — report them, do not work around them.**
 - *Part of the graph could not be read* (`incomplete`) — the e-mail count cannot be
@@ -330,7 +341,7 @@ requestAccess(objType="actor", objId="<actor UUID>", modify=true)   # request vi
 
 ## Tips
 
-- **Graph or layer → `shareGraph`** (dry run, tell the user the e-mail count, then `confirm=true` with the `confirmToken`).
+- **Graph or layer → `shareGraph`** (dry run; if it says `wouldRefuse`, report the reason and stop; otherwise `confirm=true` with the `confirmToken`).
 - A save returns a **`taskId`** (applied async) that cannot be polled; read the rules back with `getAccessRules` to confirm.
 - Identify the grantee by **exactly one** of `userId` / `saId` / `groupId`.
 - `privs.view/modify/remove` are required; `sign`/`ds`/`execute` optional. Setting any privilege implies `view`.
