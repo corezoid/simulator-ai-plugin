@@ -2,6 +2,8 @@ package tools
 
 import (
 	"context"
+	"strconv"
+	"strings"
 
 	"github.com/corezoid/simulator-ai-plugin/plugins/simulator/mcp-server/internal/apiclient"
 )
@@ -38,15 +40,17 @@ var accountOps = []Operation{
 	},
 	{
 		Name: "getAccounts", Method: "GET", Path: "/accounts/{actorId}",
-		Summary: "List the accounts on an actor with their balances. Pass `from`/`to` to get each account's turnover/balance over that period (the account's movements summed within the window) — this is the account turnover for the period. The returned `amount` is the real balance value as a decimal (e.g. 1600 = 1600 USD); the currency `precision` only controls display rounding — do NOT divide by 10^precision. " +
+		Summary: "List the accounts on an actor with their balances. " +
+			"DATES: `from`/`to` are Unix MILLISECONDS (a value in seconds, i.e. <= 2147483647, is converted to ms automatically). BALANCE ON A DATE: pass ONLY `to` — the result is the balance as at that moment (for the end of a day pass 23:59:59.999 of that day, in ms, in the user's time zone); it sums the account's transactions by their business date (`originalDate`, which defaults to the entry time) from 2023-01-01 up to `to`. `from` + `to` returns the TURNOVER (net movement) inside that window, NOT a balance. Leave `highPrecision` off for balance-on-a-date questions: it sums by entry time (`created_at`) instead of business date, so a backdated transaction entered after `to` is missed (and one entered before `to` but dated after it is counted). " +
+			"The returned `amount` is the real balance value as a decimal (e.g. 1600 = 1600 USD); the currency `precision` only controls display rounding — do NOT divide by 10^precision. " +
 			"PAGINATION: the backend's default page is ~30 rows and the response carries NO has-more marker, so accounts created last (usually the ones you are looking for) silently fall off the first page — this tool therefore requests limit=100 (the backend max) when you don't pass `limit` yourself. If an actor may hold more than 100 accounts, page with `offset` until a short page. Note `total:true` counts only fact-type accounts. " +
 			"An account you KNOW exists (createAccount succeeded / \"already exist\") but that never appears in any page means you lack access to its (nameId, currencyId) PAIR — see createAccountPair.",
-		Resolve: defaultAccountsLimit,
+		Resolve: chainResolve(defaultAccountsLimit, msTimestamps("from", "to")),
 		Params: []Param{
 			{Name: "actorId", In: InPath, Type: "string", Required: true, Desc: "Actor UUID."},
 			{Name: "accountType", In: InQuery, Type: "string", Enum: accountTypes, Desc: "Filter by account type."},
-			{Name: "from", In: InQuery, Type: "number", Desc: "Period start, unixtime in MILLISECONDS. Balances become the turnover from this moment."},
-			{Name: "to", In: InQuery, Type: "number", Desc: "Period end, unixtime in MILLISECONDS."},
+			{Name: "from", In: InQuery, Type: "number", Desc: "Period start, Unix MILLISECONDS (seconds are converted). With `from` the amounts become the TURNOVER of the window, not a balance — omit it for a balance on a date."},
+			{Name: "to", In: InQuery, Type: "number", Desc: "Period end / as-of moment, Unix MILLISECONDS (seconds are converted). Alone = balance as at this moment (end of day = 23:59:59.999 of that day)."},
 			{Name: "incomeType", In: InQuery, Type: "string", Enum: []string{"debit", "credit"}, Desc: "Restrict the period turnover to one direction (debit = outgoing, credit = incoming)."},
 			{Name: "amountFrom", In: InQuery, Type: "number", Desc: "Only accounts whose (period) amount is >= this value."},
 			{Name: "amountTo", In: InQuery, Type: "number", Desc: "Only accounts whose (period) amount is <= this value."},
@@ -60,7 +64,7 @@ var accountOps = []Operation{
 			{Name: "limit", In: InQuery, Type: "number", Desc: "Page size (max 100; defaults to 100 — the backend's own default is ~30 with no has-more marker)."},
 			{Name: "offset", In: InQuery, Type: "number", Desc: "Page offset."},
 			fieldFilterParam("id,accountName,currencyName,amount,availableAmount,incomeType,counterType"),
-			{Name: "highPrecision", In: InQuery, Type: "boolean", Desc: "Return transaction sums with high precision."},
+			{Name: "highPrecision", In: InQuery, Type: "boolean", Desc: "With `from`/`to`: sum the transactions themselves by ENTRY time (`created_at`) instead of the counters by business date. Do NOT use it for a balance on a date when transactions may be backdated (`originalDate`)."},
 		},
 	},
 	{
@@ -173,15 +177,17 @@ var accountOps = []Operation{
 	},
 	{
 		Name: "getAccount", Method: "GET", Path: "/accounts/single/{accountId}",
+		Resolve: msTimestamps("from", "to"),
 		Summary: "Get one account by its id (balance, settings, optional privileges/turnover). " +
+			"DATES: `from`/`to` are Unix MILLISECONDS (a value in seconds, i.e. <= 2147483647, is converted to ms automatically). BALANCE ON A DATE: pass ONLY `to` — the result is the balance as at that moment (for the end of a day pass 23:59:59.999 of that day, in ms, in the user's time zone); it sums the account's transactions by their business date (`originalDate`, which defaults to the entry time) from 2023-01-01 up to `to`. `from` + `to` returns the TURNOVER (net movement) inside that window, NOT a balance. Leave `highPrecision` off for balance-on-a-date questions: it sums by entry time (`created_at`) instead of business date, so a backdated transaction entered after `to` is missed (and one entered before `to` but dated after it is counted). " +
 			"The `amount` is the real balance value as a decimal — do NOT scale by the currency precision.",
 		Params: []Param{
 			{Name: "accountId", In: InPath, Type: "string", Required: true, Desc: "Account id."},
-			{Name: "from", In: InQuery, Type: "number", Desc: "Period start, unixtime in MILLISECONDS (turns the balance into the period turnover)."},
-			{Name: "to", In: InQuery, Type: "number", Desc: "Period end, unixtime in MILLISECONDS."},
-			{Name: "trsCount", In: InQuery, Type: "boolean", Desc: "Include the transaction count."},
+			{Name: "from", In: InQuery, Type: "number", Desc: "Period start, Unix MILLISECONDS (seconds are converted). With `from` the amount becomes the TURNOVER of the window, not a balance — omit it for a balance on a date."},
+			{Name: "to", In: InQuery, Type: "number", Desc: "Period end / as-of moment, Unix MILLISECONDS (seconds are converted). Alone = balance as at this moment (end of day = 23:59:59.999 of that day)."},
+			{Name: "trsCount", In: InQuery, Type: "boolean", Desc: "Include the transaction count (with `from`+`to`: counted by entry time inside the window)."},
 			{Name: "withPrivs", In: InQuery, Type: "boolean", Desc: "Include the caller's privileges on the account."},
-			{Name: "highPrecision", In: InQuery, Type: "boolean", Desc: "Return sums with high precision."},
+			{Name: "highPrecision", In: InQuery, Type: "boolean", Desc: "With `from`/`to`: sum the transactions themselves by ENTRY time (`created_at`) instead of the counter by business date. Do NOT use it for a balance on a date when transactions may be backdated (`originalDate`)."},
 			fieldFilterParam("id,accountName,currencyName,amount,availableAmount,incomeType,counterType"),
 		},
 	},
@@ -255,4 +261,57 @@ func defaultAccountsLimit(_ context.Context, args map[string]any, _ *apiclient.C
 		args["limit"] = float64(100)
 	}
 	return nil
+}
+
+// maxSecondsTimestamp is INT_MAX (2147483647): the largest Unix time in SECONDS
+// that fits 32 bits (2038-01-19). As MILLISECONDS it is 1970-01-25 — never a
+// real business date — so a positive value up to it is taken as seconds. pong
+// applies the same rule to a transaction's originalDate
+// (helpers/accounts/originalDate.js).
+const maxSecondsTimestamp = 2147483647
+
+// msTimestamps returns a Resolve hook that converts the named date arguments
+// from Unix seconds to Unix milliseconds when they are given in seconds. pong
+// reads every from/to/originalDate bound as milliseconds; a seconds value is
+// read as January 1970 and the balance / list silently comes back 0 / empty.
+// Values already in milliseconds, non-positive values and absent arguments are
+// left untouched — the hook adds nothing.
+func msTimestamps(names ...string) func(context.Context, map[string]any, *apiclient.Client) error {
+	return func(_ context.Context, args map[string]any, _ *apiclient.Client) error {
+		for _, n := range names {
+			v, ok := args[n]
+			if !ok {
+				continue
+			}
+			var f float64
+			switch t := v.(type) {
+			case float64:
+				f = t
+			case string:
+				p, err := strconv.ParseFloat(strings.TrimSpace(t), 64)
+				if err != nil {
+					continue
+				}
+				f = p
+			default:
+				continue
+			}
+			if f > 0 && f <= maxSecondsTimestamp {
+				args[n] = f * 1000
+			}
+		}
+		return nil
+	}
+}
+
+// chainResolve runs several Resolve hooks in order, stopping at the first error.
+func chainResolve(hooks ...func(context.Context, map[string]any, *apiclient.Client) error) func(context.Context, map[string]any, *apiclient.Client) error {
+	return func(ctx context.Context, args map[string]any, c *apiclient.Client) error {
+		for _, h := range hooks {
+			if err := h(ctx, args, c); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
 }
