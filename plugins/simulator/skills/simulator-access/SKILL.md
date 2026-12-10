@@ -41,6 +41,7 @@ return a **`taskId`**.
     sequence — omitting it clears the stored order. A graph/layer cascade never touches
     `sign`/`ds`/`execute` or their orders on the actors inside.
 - **recursive** (default **true**) — cascade to child objects. Set **false** to apply to this object only.
+  A Graph/Layer cascade skips direct (p2p) chats, so sharing a layer never reaches the 1:1 chats placed on it.
 - **notify** (default **true**) — send access-change notifications. Set **false** to apply quietly.
 
 > `recursive`/`notify` default to true; the tools send an explicit `false` when you set it, so an
@@ -184,4 +185,5 @@ requestAccess(objType="actor", objId="<actor UUID>", modify=true)   # request vi
 - `recursive=false` ⇒ this object only; `notify=false` ⇒ no notifications (both honoured).
 - **Blocked by access?** Use `requestAccess(objType, objId)` — it asks the owner (doesn't grant); approval is needed before retrying. It's the one access tool callable without `view`.
 - Use `action:"delete"` (grantee id only) to revoke; `create`/`update` to grant or change.
+- **A direct (p2p) chat keeps its two people.** A share that adds a third person or a group, or takes the peer out, is refused (400); do not retry. To add people, create a group chat — see `simulator-chat`.
 - Resolve user/group ids first (don't guess) — grantees must belong to the workspace or the rule is rejected.
