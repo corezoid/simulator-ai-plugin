@@ -642,6 +642,7 @@ type forecast struct {
 	snap *snapshot
 	res  *result
 	fp   string
+	key  []byte // signs and checks the confirm token; never returned
 }
 
 func preflight(ctx context.Context, base, accID string, p *params, who caller) (*forecast, error) {
@@ -657,8 +658,12 @@ func preflight(ctx context.Context, base, accID string, p *params, who caller) (
 	res.RefusalReason = refusal(snap, p, res)
 	res.WouldRefuse = res.RefusalReason != ""
 	f := &forecast{snap: snap, res: res, fp: fingerprint(p, &res.ExpectedOwnerEmail, len(snap.Objects))}
+	// The credential is the Authorization value this request carries to the
+	// backend: the per-request header in hosted (stateless) mode, the one
+	// loaded from .env in stdio mode.
+	f.key = tokenKeyFor(ecore.AuthHeaderForContext(ctx), base, accID)
 	if !res.WouldRefuse {
-		res.ConfirmToken = issueToken(f.fp)
+		res.ConfirmToken = issueToken(f.key, f.fp)
 		res.ConfirmTokenExpiresIn = int(tokenTTL / time.Second)
 	}
 	capLists(res)
@@ -698,7 +703,7 @@ func run(ctx context.Context, base, accID string, p *params, ask askFunc) (res *
 		res.Next = "Nothing was changed."
 		return res, "[Refused] " + res.RefusalReason, nil
 	}
-	if why := checkToken(p.ConfirmToken, f.fp); why != "" {
+	if why := checkToken(f.key, p.ConfirmToken, f.fp); why != "" {
 		res.Next = "Nothing was changed. This is a fresh dry run: show it to the user, then confirm with the confirmToken it carries."
 		return res, "[Refused] " + why + " Nothing was changed; the current dry run follows.", nil
 	}

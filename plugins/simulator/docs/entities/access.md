@@ -103,9 +103,10 @@ shares. It makes exactly one write.
 | `waitSeconds` | How long an applied share waits for the cascade (default 20, max 25). |
 
 Limits: a graph of more than 5000 objects is refused (share it layer by layer). Lists in the
-result are capped at 200 entries, with the full counts kept. The token is valid only in the
-server process that issued it: on a hosted deployment with several replicas a confirm that
-lands on another replica is answered with a fresh dry run (retry with its token).
+result are capped at 200 entries, with the full counts kept. The token's key is derived from the caller's credential, the API base URL and the
+workspace, so any server process acting for the same caller accepts it (other replicas of a
+hosted deployment, a host that starts a process per call) and nobody else's does; signing in
+again within the ten minutes makes it stale, and the reply is then a fresh dry run.
 
 ### What else a change sends
 

@@ -1152,3 +1152,95 @@ func TestMemberNarrowerRequestIsARefusedReduction(t *testing.T) {
 	}
 	b.noWrite(t)
 }
+
+// newProcess forgets the per-process key, as a freshly started server would.
+func newProcess(t *testing.T) {
+	t.Helper()
+	tokenKeyOnce, tokenKey = sync.Once{}, nil
+}
+
+func TestConfirmTokenSurvivesAnotherProcessOfTheSameCaller(t *testing.T) {
+	b := newBackend(t)
+	b.graph(2, callerID)
+	b.actors[layerB] = nil
+	delete(b.actors, layerB)
+	srv := httptest.NewServer(http.HandlerFunc(b.handler))
+	t.Cleanup(srv.Close)
+	// A second origin serving the same data: another environment for the token.
+	other := httptest.NewServer(http.HandlerFunc(b.handler))
+	t.Cleanup(other.Close)
+	prevStateless, prevPoll := ecore.IsStateless(), pollInterval
+	ecore.SetStateless(true)
+	pollInterval = time.Millisecond
+	t.Cleanup(func() { ecore.SetStateless(prevStateless); pollInterval = prevPoll })
+
+	instance := func(auth, origin, ws string) *session {
+		newProcess(t) // every instance is its own process
+		ctx := apiclient.WithWorkspaceID(apiclient.WithAuthorization(apiclient.WithBaseURL(context.Background(), origin), auth), ws)
+		return &session{t: t, b: b, h: &human{}, ctx: ctx, auth: auth}
+	}
+	// The fake serves workspace "ws" only under that id; a second workspace id
+	// reaches the same graph through the actor routes, which need none.
+	dry, text, isErr := instance(oauth, srv.URL, "ws").call(nil)
+	if isErr || dry.ConfirmToken == "" {
+		t.Fatalf("dry run failed: %s", text)
+	}
+	confirm := map[string]any{"confirm": true, "confirmToken": dry.ConfirmToken}
+
+	for name, inst := range map[string]*session{
+		"another credential": instance(oauth+"2", srv.URL, "ws"), // same user, another token
+		"an API key":         instance("Bearer key", srv.URL, "ws"),
+		"another origin":     instance(oauth, other.URL, "ws"),
+	} {
+		_, text, isErr := inst.call(confirm)
+		if !isErr || !strings.Contains(text, "does not match this share") {
+			t.Errorf("%s: the token must be refused, got: %s", name, text)
+		}
+		b.noWrite(t)
+	}
+	if string(tokenKeyFor(oauth, srv.URL, "ws")) == string(tokenKeyFor(oauth, srv.URL, "ws2")) {
+		t.Error("another workspace must derive another key")
+	}
+	if checkToken(tokenKeyFor(oauth, srv.URL, "ws2"), dry.ConfirmToken, "x") == "" {
+		t.Error("a token must not verify under another workspace's key")
+	}
+
+	// The same caller in a fresh process: accepted, one write.
+	res, text, isErr := instance(oauth, srv.URL, "ws").call(confirm)
+	if isErr || res.Mode != "applied" || len(b.saves) != 1 {
+		t.Fatalf("the same caller's token must be accepted by another process: err=%t saves=%v text=%s", isErr, b.saves, text)
+	}
+	if strings.Contains(text, "sig") && strings.Contains(text, oauth) {
+		t.Error("the credential must never appear in the result")
+	}
+}
+
+func TestTokenKeyDerivation(t *testing.T) {
+	base := tokenKeyFor("Simulator a", "https://api.example/papi/1.0", "WS-1")
+	if len(base) != 32 {
+		t.Fatalf("key length = %d", len(base))
+	}
+	if string(base) != string(tokenKeyFor("Simulator a", "https://api.example/papi/1.0/", "ws-1")) {
+		t.Error("a trailing slash or the case of the workspace id must not change the key")
+	}
+	for name, k := range map[string][]byte{
+		"credential": tokenKeyFor("Simulator b", "https://api.example/papi/1.0", "ws-1"),
+		"origin":     tokenKeyFor("Simulator a", "https://api2.example/papi/1.0", "ws-1"),
+		"workspace":  tokenKeyFor("Simulator a", "https://api.example/papi/1.0", "ws-2"),
+		"shifted":    tokenKeyFor("Simulator ahttps://api.example/papi/1.0", "", "ws-1"),
+	} {
+		if string(k) == string(base) {
+			t.Errorf("a different %s must give a different key", name)
+		}
+	}
+	// Without a credential the key is the per-process one.
+	newProcess(t)
+	first := tokenKeyFor("", "https://api.example", "ws")
+	if string(first) != string(tokenKeyFor(" ", "https://other.example", "ws2")) {
+		t.Error("the fallback key is one per process")
+	}
+	newProcess(t)
+	if string(first) == string(tokenKeyFor("", "https://api.example", "ws")) {
+		t.Error("a new process must draw a new fallback key")
+	}
+}

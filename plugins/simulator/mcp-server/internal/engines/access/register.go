@@ -87,7 +87,7 @@ func Register(s *server.MCPServer) {
 			mcp.WithBoolean("confirm",
 				mcp.Description("false (default): dry run, changes nothing. true: apply — needs confirmToken from a dry run of the same share.")),
 			mcp.WithString("confirmToken",
-				mcp.Description("The confirmToken returned by the dry run (valid 10 minutes, and only while the graph and the e-mail forecast stay as shown). Required with confirm=true; without a matching token nothing is written and a fresh dry run is returned.")),
+				mcp.Description("The confirmToken returned by the dry run (valid 10 minutes, for the same login, workspace and environment, and only while the graph and the e-mail forecast stay as shown). Required with confirm=true; without a matching token nothing is written and a fresh dry run is returned.")),
 			mcp.WithNumber("callerUserId",
 				mcp.Description("Optional, informational only: echoed in the result. It never changes the e-mail count — your own actors are recognised from the OAuth token only; with an API key every owned actor is counted.")),
 			mcp.WithNumber("waitSeconds",
