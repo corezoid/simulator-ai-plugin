@@ -81,6 +81,11 @@ Do not call workspace-scoped tools until `accId` is known (it then defaults for 
 is `16.00`. When you write or read an amount, use the actual value; **never** multiply/divide by
 `10^precision`. (`highPrecision=true` on reads returns extra fractional digits.)
 
+### Dates in tool arguments are Unix MILLISECONDS
+
+Every date argument (`from`, `to`, `originalDate`, …) is Unix time in **milliseconds** unless a
+tool says seconds. (The server converts a value <= 2147483647 from seconds, but send ms.)
+
 ### What types an account: `accountType` + `counterType` (NOT asset/liability)
 
 There is **no** asset/liability/expense/income enum on an account. What an account *means*
@@ -223,6 +228,23 @@ deleteAccount(actorId="<actor UUID>", currencyId=1, nameId="<aname>", accountTyp
 
 - `setAccountAmount` overrides the balance to a fixed value; `createTransaction` changes it incrementally with history. Prefer transactions for anything auditable.
 - `getAccounts(from, to)` (unixtime **milliseconds**) returns each account's **turnover** for that window instead of the live balance.
+
+### Balance on a date
+
+```
+# Balance as at the END of 2025-03-31 (user's time zone, here UTC): pass ONLY `to`
+getAccount(accountId="<account id>", to=1743465599999)          # 2025-03-31T23:59:59.999Z
+getAccounts(actorId="<actor UUID>", to=1743465599999)           # every account on the actor
+```
+
+- **Only `to`** = the balance as at that moment. End of a day = 23:59:59.999 of that day, in ms,
+  in the user's time zone. It counts transactions by their business date (`originalDate`, which
+  defaults to the entry time).
+- **`from` + `to`** = the turnover inside the window — **not** a balance. Don't add `from` here.
+- **No `highPrecision`** for this: it sums by entry time (`created_at`), so a backdated
+  transaction entered later is missed.
+- If the pair has a `debit` and a `credit` account, each row's `amount` is that side's balance at
+  `to`; offer Debit / Credit / Total (`credit − debit`) as below.
 
 > **Locating which account to use — resolve the account NAME first, then the currency.**
 > An actor usually holds several accounts; the **`nameId`** (account name) is the primary
@@ -454,6 +476,11 @@ Notes & gotchas:
 createTransaction(accountId="<account id>", amount=450, comment="Oil change",
                   ref="service-jan-2024", data={"invoice": "INV-001"})
 
+# Backdated: `originalDate` = business date (ms). Balance-on-a-date reads count it on that date;
+# getTransactions windows still use the entry time.
+createTransaction(accountId="<account id>", amount=120, comment="March invoice",
+                  ref="inv-2025-03", originalDate=1742990400000)   # 2025-03-26T12:00:00Z
+
 # 2-step hold → finalize. Step 1 authorizes; pass a `ref` so you can finalize by it.
 createTransaction(accountId="<account id>", amount=500, comment="Pending maintenance",
                   ref="maint-hold-1", expiration=1735689600)   # creates an 'authorized' hold
@@ -467,6 +494,9 @@ atomCreateTransaction(accId="ws_xxx", items=[
 
 # Read
 getTransactions(actorId="<actor UUID>", currencyId=1, nameId="<aname>", limit=20)  # currencyId+nameId required
+#   ↑ without BOTH from+to it lists only the CURRENT month. Older: pass ms, by entry time, max 366 days:
+getTransactions(actorId="<actor UUID>", currencyId=1, nameId="<aname>",
+                from=1704067200000, to=1706745600000)                            # Jan 2024 (ms)
 getAccountTransactions(accountId="<account id>", limit=20, offset=0)               # limit+offset BOTH required
 getTransactionByRef(accountId="<account id>", ref="service-jan-2024")             # confirm a write landed
 ```
@@ -508,7 +538,7 @@ createTransferTwoStep(accId="ws_xxx", type="completed", transferId="<tr id>")   
 # Read
 getTransfer(transferId="<tr id>", filter="id,amount,createdAt,comment")
 getTransferByRef(accId="ws_xxx", ref="payout-99")
-filterTransfers(accId="ws_xxx", from=1704067200, to=1706745600,         # window (unixtime)
+filterTransfers(accId="ws_xxx", from=1704067200000, to=1706745600000,   # window (ms, entry time)
                 incomeType="debit", amount=200, oper="gte", limit=50)
 ```
 
