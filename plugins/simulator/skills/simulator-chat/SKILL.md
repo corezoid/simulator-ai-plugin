@@ -31,7 +31,7 @@ In Simulator.Company a **chat is an actor of the `Events` system form**:
   `saveAccessRules`.
 - **Messages** = **`comment` reactions** posted under the chat actor.
 
-There is no server-side "p2p has exactly two members / don't duplicate" enforcement —
+There is no server-side "don't duplicate" enforcement on create —
 **this skill owns that discipline**, and it must match the platform's standard p2p
 convention or two clients will create duplicate chats for the same pair. The
 convention:
@@ -177,6 +177,13 @@ conversation back: `getReactions(actorId="<chatId>", view="flat", orderValue="AS
   `data`, and do not add a self access-rule (the creator is owner implicitly).
 - **Confirm before messaging on the user's behalf** if the message is outward-facing —
   a chat message notifies the recipient.
+- **A direct (p2p) chat keeps its two people** — the owner and whoever has `view`. `updateActor` on a
+  p2p chat is refused with **403** when it changes `data.chatType` away from `p2p` or makes an actor
+  with more than two people a p2p chat. A share is refused (400) when it would add a third person or
+  a group, give privs without `view` to an outsider, or take the peer out (a `delete` or a grant
+  without `view` for one of the two). To add people, create a group chat instead. Do not retry a
+  refused call. The 400 is an early answer: the worker can still refuse later with 200 + `taskId`,
+  so re-read the access rules after a share. A workspace API key is not held to the share rule.
 - A chat needs `chatType` set; an Events actor without it is a plain event/meeting, and
   comments on it are ordinary discussion, not chat messages.
 

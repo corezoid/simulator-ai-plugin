@@ -74,10 +74,27 @@ contract:
 - empty / absent — a plain event or SIP meeting (these are separated from chats by a
   `chatType=` empty filter in the live-stream counter).
 
-There is **no dedicated "create chat" endpoint** and **no server-side enforcement of
-the two-participant p2p contract** — chats are created via the generic `createActor`
-on the Events form, and the "exactly two members, reuse instead of duplicate"
-discipline is owned by the caller (this plugin / the `simulator-chat` skill).
+There is **no dedicated "create chat" endpoint** and **no dedup on create** — chats are
+created via the generic `createActor` on the Events form, and the "reuse instead of
+duplicate" discipline is owned by the caller (this plugin / the `simulator-chat` skill).
+
+Once a chat exists, the server holds a **direct (p2p) chat to its two people**. The two are
+the owner and whoever has `view` on the chat; a row of other privs without `view` holds no place.
+
+- `updateActor` (`PUT /actors/actor/{formId}/{actorId}`) returns **403** when it changes
+  `data.chatType` away from `p2p` or turns an actor with more than two people into a p2p chat.
+  The server also refuses moving the owner of a p2p chat to a group or to a third person; the
+  plugin has no tool for an owner change (the bulk `owner_id` update is not part of `/papi`).
+- A share (`saveAccessRules`) is **refused** (400) when it would add a third person or a group,
+  give privs without `view` to an outsider, or take the peer out — a `delete`, or a grant
+  without `view`, for one of the two while only two are left. A chat that already holds more
+  than two people (legacy, case chat) can only shrink. The owner always keeps `view`.
+- The 400 is the early answer; the access-rules worker stays the authority. On a race, or when
+  the sharer's own rights narrow the grant, the call returns 200 with a `taskId` and the worker
+  refuses the write silently — re-read the chat's access rules to confirm the share landed.
+- A caller on a workspace API key (`SIMULATOR_API_SECRET`) is not held to the share and
+  owner rules; the default OAuth sign-in is. The `chatType` checks hold for both.
+- A group chat has no such limit.
 
 ## Participants = access-rule members
 
