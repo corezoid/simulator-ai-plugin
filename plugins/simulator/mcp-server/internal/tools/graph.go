@@ -227,6 +227,7 @@ var graphOps = []Operation{
 		Summary: "Place or remove nodes/edges on a layer. Pass an array of {action: create|delete, data: {id, type: node|edge, position?}} items. " +
 			"An edge is drawn only when its placement carries BOTH laIdSource and laIdTarget (the laIds of its two nodes on this layer; a node's laId is in the response `data.nodesMap` of its placement) — the backend accepts an edge without them, but such an edge is not drawn when the layer is opened in the editor (verified in the editor). " +
 			"If you omit them the tool fills them in: from the layer when the endpoint actor is placed exactly once, or — when nodes and the edges between them come in one call — by placing the nodes first and the edges right after, returning one merged `data.nodesMap` + `data.edgesMap`. It rejects the call, saying what to pass, only when an endpoint is not on the layer or has more than one placement to choose from. " +
+			"That one-call form is two backend requests (nodes, then edges): if the second fails, the error says the nodes WERE placed — retry only the edge items. " +
 			"An edge placement may also carry a line style — see `items`. A NODE placement can render the actor's `description` as a borderless text label instead of a node circle via `data.layerSettings:{isTextNode:true, textNodeScale:1.5, textWidth:300, textHeight:50}` — size the box to the text (≈16·scale px/char) or it wraps and breaks; see the simulator-graph skill.",
 		Resolve: resolveManageLayer,
 		Finish:  finishManageLayer,
