@@ -42,7 +42,13 @@ var attachmentOps = []Operation{
 		Summary: "Rename an attachment (set its display title).",
 		Params: []Param{
 			{Name: "attachId", In: InPath, Type: "number", Required: true, Desc: "Attachment record id."},
-			{Name: "title", In: InBody, Type: "string", Required: true, Desc: "New display name."},
+			{Name: "title", In: InBody, Type: "string", Required: true, Desc: "New display name. Surrounding spaces are trimmed. " +
+				"The current extension (from the last dot of the current name, unless a \"/\" follows it) is kept and not doubled: " +
+				"\"Q3 report\" and \"Q3 report.pdf\" both give \"Q3 report.pdf\" for a PDF; another extension does not replace it " +
+				"(\"b.txt\" gives \"b.txt.pdf\"). HTTP 400 when nothing visible is left before the extension (empty, only spaces or " +
+				"invisible characters, only the extension), when the name contains control characters, line breaks or invisible format " +
+				"characters (right-to-left marks, flag-emoji tag characters and the soft hyphen included), or when the result exceeds " +
+				"255 characters."},
 		},
 	},
 	{

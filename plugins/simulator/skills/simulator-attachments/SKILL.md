@@ -76,7 +76,7 @@ removeAttachments(accId="ws_xxx", items=[
 ```
 getAttachments(accId="ws_xxx", limit=50, orderBy="created_at", orderValue="DESC")  # all files in the workspace
 getActorAttachments(actorId="<actor UUID>", limit=100)                             # only files linked to one actor
-updateAttachment(attachId=5521, title="Q3 report.pdf")
+updateAttachment(attachId=5521, title="Q3 report.pdf")   # extension kept, not doubled; blank, multi-line or invisible-character name → 400
 ```
 
 > Use `getActorAttachments` when you want a single actor's files; `getAttachments` lists the

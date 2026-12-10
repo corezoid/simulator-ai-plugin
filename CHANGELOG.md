@@ -22,6 +22,14 @@
   or a group, give privs without `view` to an outsider, or take the peer out is refused (400), though the
   worker can still refuse later (200 + `taskId`, re-read the rules). A workspace API key is not held to the
   share rule. No tool changes.
+- `updateAttachment` documents the rename rule of pong-server (CE-16369): `title` is trimmed, the
+  file's extension (from the last dot of the current name unless a `/` follows it) is kept and no
+  longer doubled (`Q3 report.pdf` stays `Q3 report.pdf`), and a blank name, a name with control,
+  line-break or invisible format characters (right-to-left marks, flag-emoji tag characters and the
+  soft hyphen included), or a result over 255 characters is refused with `400`. The papi drift-gate spec is regenerated from the pong-server
+  branch, so it also picks up what `develop` added since the last refresh: descriptions,
+  parameters and error responses of downloads, proxy, filters, transactions, transfers and file
+  deletion. No other tool changes.
 - The papi drift-gate spec follows the pong-server pseudonym (CE-16100): `PUT
   /users/pseudonym/{userId}` requires `originalUser`, which takes `nick`, `avatar` and the Widget
   name `shortNick` (`nick` or `shortNick`, unknown keys dropped); the same `originalUser` schema
