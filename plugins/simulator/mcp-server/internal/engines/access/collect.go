@@ -149,9 +149,10 @@ type object struct {
 	Owner   optInt
 	// OwnerNick is the owner's display name, when the response carries it.
 	OwnerNick string
-	// FormRules is the most the form-wide rules ("all actors of this form")
-	// give anyone; everything when they were not reported. See predict.
-	FormRules privs
+	// FormRules are the form-wide rules ("all actors of this form") the actor
+	// reports; FormRulesKnown is false when it reported none at all.
+	FormRules      []accessRule
+	FormRulesKnown bool
 	// AccessKnown is false when the response carried no access list, so the
 	// grantee's current rule cannot be read.
 	AccessKnown bool
@@ -203,6 +204,32 @@ func (snap *snapshot) unreadable(g gap, err error, nonOwner bool) {
 	snap.Incomplete = append(snap.Incomplete, g)
 }
 
+// formClip is the most the form-wide rules can add to the caller's clip. The
+// worker takes a form-wide rule into the clip only when its subject is the
+// sharer or one of the sharer's groups — never the system user (id 0) that
+// holds a system form's default rule, and never another person. Which groups
+// the caller is in cannot be read here, so every group rule is taken as
+// possibly theirs; a user rule counts when it is the caller's, or when the
+// caller is not identified.
+func (o *object) formClip(who caller) privs {
+	if !o.FormRulesKnown {
+		return privs{View: true, Modify: true, Remove: true}
+	}
+	var out privs
+	for i := range o.FormRules {
+		r := &o.FormRules[i]
+		switch {
+		case r.UserType == "system" || (r.UserID.Valid && r.UserID.N == 0):
+			continue
+		case r.UserType == "group":
+		case who.Source == "token" && (!r.UserID.Valid || r.UserID.N != who.UserID):
+			continue
+		}
+		out = privs{View: out.View || r.Privs.View, Modify: out.Modify || r.Privs.Modify, Remove: out.Remove || r.Privs.Remove}
+	}
+	return out
+}
+
 // ruleFor returns the rule the object stores for g, or nil.
 func (o *object) ruleFor(g grantee) *accessRule {
 	for i := range o.All {
@@ -221,13 +248,8 @@ func newObject(n *apiNode, kind, layerID string, g grantee) object {
 	if n.Owner != nil {
 		o.OwnerNick = n.Owner.Nick
 	}
-	o.FormRules = privs{View: true, Modify: true, Remove: true}
 	if n.DefaultAccess != nil {
-		o.FormRules = privs{}
-		for i := range *n.DefaultAccess {
-			r := (*n.DefaultAccess)[i].Privs.privs
-			o.FormRules = privs{View: o.FormRules.View || r.View, Modify: o.FormRules.Modify || r.Modify, Remove: o.FormRules.Remove || r.Remove}
-		}
+		o.FormRules, o.FormRulesKnown = *n.DefaultAccess, true
 	}
 	if n.Access == nil || n.AccessDenied {
 		return o

@@ -195,9 +195,10 @@ type verdict struct {
 // groups', and the form-wide rules that name them. The `privs` an actor reports
 // for the caller cover the first two, and the form-wide ones only when there
 // are no others — so the real clip can be wider than `privs` exactly when the
-// form carries form-wide rules. A clipped share is therefore taken as settled
-// (the stored row equals request ∧ privs) only when no form-wide rule could
-// widen the clip for a privilege the request asks for.
+// form carries form-wide rules whose subject is the sharer or one of their
+// groups (see formClip). A clipped share is therefore taken as settled (the
+// stored row equals request ∧ privs) only when no such rule could widen the
+// clip for a privilege the request asks for.
 //
 // So a row that already equals the request can still be rewritten. The
 // grantee's role settles the last point: for a manager the forecast uses the
@@ -225,7 +226,8 @@ func predict(o *object, c ruleChange, who caller) verdict {
 			return verdict{changes: true, downgrade: rule != nil}
 		}
 		clip = *o.CallerPrivs
-		widest = privs{View: clip.View || o.FormRules.View, Modify: clip.Modify || o.FormRules.Modify, Remove: clip.Remove || o.FormRules.Remove}
+		form := o.formClip(who)
+		widest = privs{View: clip.View || form.View, Modify: clip.Modify || form.Modify, Remove: clip.Remove || form.Remove}
 		if clip.none() {
 			// The worker passes over the object; counted as a change all the same,
 			// because the caller's privileges as reported here are an approximation.

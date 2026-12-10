@@ -1318,3 +1318,50 @@ func TestClippedShareIsNotSettledWhenFormRulesCouldWidenTheClip(t *testing.T) {
 		t.Errorf("request with remove: total=%d, want 1", res.ExpectedOwnerEmail.Total)
 	}
 }
+
+func TestSystemFormDefaultRuleDoesNotWidenTheClip(t *testing.T) {
+	// The live case: X is an actor of a system form, whose default form-wide
+	// rule belongs to the system user (id 0) with every privilege. The worker
+	// never counts that rule as the sharer's. Caller: view only; grantee: view;
+	// request view+modify ⇒ the worker writes view again ⇒ nothing changes.
+	b := newBackend(t)
+	b.graph(1, 991)
+	b.granteeRoles = []int{3}
+	x := b.actors[nodeID(1)]
+	x.callerPrivs = &privs{View: true}
+	x.access[callerID] = privs{View: true}
+	x.access[991] = fullPrivs
+	x.access[granteeN] = privs{View: true}
+	for _, id := range []string{rootID, layerA} {
+		b.actors[id].access[granteeN] = privs{View: true, Modify: true}
+	}
+	system := map[string]any{"userId": 0, "userType": "system", "name": "Simulator", "privs": fullPrivs}
+	x.formRules = []map[string]any{system}
+	h := &human{supported: true, accept: true}
+	res, _, _ := connect(t, b, oauth, h).call(nil)
+	if res.WouldChange != 0 || res.AlreadyShared != 3 || res.ExpectedOwnerEmail.Total != 0 || res.NeedsHumanConfirmation {
+		t.Fatalf("system default: wouldChange=%d alreadyShared=%d estimate=%+v", res.WouldChange, res.AlreadyShared, res.ExpectedOwnerEmail)
+	}
+
+	// Another person's form-wide rule is not the caller's either.
+	x.formRules = []map[string]any{system, {"userId": 4444, "userType": "user", "privs": fullPrivs}}
+	if res, _, _ = connect(t, b, oauth, h).call(nil); res.WouldChange != 0 {
+		t.Errorf("someone else's form-wide rule: wouldChange=%d, want 0", res.WouldChange)
+	}
+	// The caller's own form-wide rule is: the worker's clip then includes modify.
+	x.formRules = []map[string]any{system, {"userId": callerID, "userType": "user", "privs": fullPrivs}}
+	if res, _, _ = connect(t, b, oauth, h).call(nil); res.WouldChange != 1 || res.ExpectedOwnerEmail.Total != 1 {
+		t.Errorf("the caller's form-wide rule: wouldChange=%d total=%d, want 1 and 1", res.WouldChange, res.ExpectedOwnerEmail.Total)
+	}
+	// With an API key the caller is not identified: a user rule may be theirs.
+	x.formRules = []map[string]any{system, {"userId": 4444, "userType": "user", "privs": fullPrivs}}
+	key, _, _ := connect(t, b, "Bearer key", h).call(nil)
+	x.formRules = []map[string]any{system}
+	keySystemOnly, _, _ := connect(t, b, "Bearer key", h).call(nil)
+	if key.WouldChange != keySystemOnly.WouldChange+1 {
+		t.Errorf("API key: a user form-wide rule must count (%d), the system one must not (%d)", key.WouldChange, keySystemOnly.WouldChange)
+	}
+	if len(h.prompts) != 0 {
+		t.Errorf("dry runs must not prompt: %d", len(h.prompts))
+	}
+}
