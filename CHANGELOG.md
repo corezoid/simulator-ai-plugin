@@ -16,8 +16,8 @@
   from control-cdu-doc.
 
 ### Changed
-- The core skill's answer rules: never show a raw unix timestamp; give a date-only `calendar`
-  field as its stored date without zone conversion; apply only the filter conditions the user set
+- The core skill's answer rules: never show a raw unix timestamp; read a date-only `calendar`
+  field in its own `timeZoneOffset`; apply only the filter conditions the user set
   (no silent dropping by status).
 - The reactions skill explains that no search tool reads comment text and gives the scan recipe
   (`getReactions` per candidate actor, ask the user first above 30 actors, report what was
