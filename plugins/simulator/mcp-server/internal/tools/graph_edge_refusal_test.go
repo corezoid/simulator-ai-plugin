@@ -14,6 +14,7 @@ func TestManageLayerActorsRefusesEdgeWithoutLaIDs(t *testing.T) {
 		"no target":      {"id": "E1", "type": "edge", "laIdSource": float64(10)},
 		"no source":      {"id": "E1", "type": "edge", "laIdTarget": "20"},
 		"zero and empty": {"id": "E1", "type": "edge", "laIdSource": float64(0), "laIdTarget": ""},
+		"not a number":   {"id": "E1", "type": "edge", "laIdSource": "abc", "laIdTarget": float64(20)},
 	}
 	for name, data := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -29,7 +30,7 @@ func TestManageLayerActorsRefusesEdgeWithoutLaIDs(t *testing.T) {
 				t.Fatalf("want an error result, got %s", resultText(t, res))
 			}
 			msg := resultText(t, res)
-			for _, want := range []string{"items[1]", "laIdSource and laIdTarget", "nodesMap", "getAllLayerPlacements"} {
+			for _, want := range []string{"items[1]", "laIdSource and laIdTarget", "not drawn", "nodesMap", "getAllLayerPlacements"} {
 				if !strings.Contains(msg, want) {
 					t.Errorf("error %q does not mention %q", msg, want)
 				}

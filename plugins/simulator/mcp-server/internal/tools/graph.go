@@ -65,9 +65,10 @@ func resolveHierarchyForLinks(ctx context.Context, args map[string]any, c *apicl
 }
 
 // requireEdgeLaIDs refuses a manageLayerActors call that places an edge without
-// both laIdSource and laIdTarget. pong stores such a placement as is (both are
-// optional in its schema) instead of rejecting it, while the editor always places
-// edges with both. Nodes, deletes and complete edge items pass unchanged.
+// both laIdSource and laIdTarget. pong accepts that on purpose: it checks that
+// both actors are on the layer (validateLayerAccess.js) and stores NULL laIds.
+// But the layer loaders find edges by laId (graphLayersDB.js), so such an edge
+// is counted and not drawn. Nodes, deletes and complete edges pass unchanged.
 func requireEdgeLaIDs(_ context.Context, args map[string]any, _ *apiclient.Client) error {
 	items, ok := args["items"].([]any)
 	if !ok {
@@ -81,24 +82,18 @@ func requireEdgeLaIDs(_ context.Context, args map[string]any, _ *apiclient.Clien
 		}
 		if !hasLaID(data["laIdSource"]) || !hasLaID(data["laIdTarget"]) {
 			return fmt.Errorf("items[%d]: an edge placement needs both laIdSource and laIdTarget — the laIds "+
-				"of its source and target nodes on this layer. Take them from data.nodesMap of the call that "+
-				"placed the nodes, or from getAllLayerPlacements", i)
+				"of its source and target nodes on this layer; without them it is stored but not drawn. Take them "+
+				"from data.nodesMap of the call that placed the nodes, or from getAllLayerPlacements", i)
 		}
 	}
 	return nil
 }
 
-// hasLaID reports whether v is a usable laId: a positive number or a non-empty,
-// non-zero string (pong's schema types it as a string; callers send either).
+// hasLaID reports whether v is a usable laId: a positive integer, as a number or
+// a numeric string (pong's schema types it as a string; callers send either).
 func hasLaID(v any) bool {
-	switch t := v.(type) {
-	case float64:
-		return t > 0
-	case string:
-		return t != "" && t != "0"
-	default:
-		return false
-	}
+	n, ok := asInt(v)
+	return ok && n > 0
 }
 
 // hierarchyEdgeTypeID resolves the active workspace's hierarchy edge type id by
@@ -252,6 +247,7 @@ var graphOps = []Operation{
 		Params: []Param{
 			{Name: "actorId", In: InPath, Type: "string", Required: true, Desc: "Layer actor UUID."},
 			{Name: "items", In: InBodyRoot, Type: "array", Required: true, Desc: "Array of {action, data:{id, type, position?, laIdSource?, laIdTarget?}} actions. " +
+				"An edge create requires both laIdSource and laIdTarget (the laIds of its two nodes on this layer); it is refused without them. " +
 				"For an EDGE (type:\"edge\"), data also accepts `layerSettings:{lineStyle:\"solid\"|\"dashed\"|\"dotted\", curveStyle:\"curved\"|\"rounded\"|\"roundedDownward\"|\"straight\", color:\"#RRGGBB\" (6-digit hex only — no #abc shorthand, no alpha), width:2 (integer ≥ 1), routingPoints:[{w:number, d:number}] (manual-routing waypoints)}` to style the line (omit → solid). " +
 				"To CHANGE an existing edge's style, delete its placement and create it again with the new lineStyle — re-creating without deleting first adds a duplicate edge placement."},
 			{Name: "withNum", In: InQuery, Type: "boolean", Desc: "Return counts in the response."},
