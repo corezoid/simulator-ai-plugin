@@ -42,7 +42,9 @@ var attachmentOps = []Operation{
 		Summary: "Rename an attachment (set its display title).",
 		Params: []Param{
 			{Name: "attachId", In: InPath, Type: "number", Required: true, Desc: "Attachment record id."},
-			{Name: "title", In: InBody, Type: "string", Required: true, Desc: "New display name."},
+			{Name: "title", In: InBody, Type: "string", Required: true, Desc: "New display name. Trimmed; the file keeps its current extension, " +
+				"added only if the name does not already end with it (\"Q3 report\" and \"Q3 report.pdf\" both give \"Q3 report.pdf\"). " +
+				"400 with the reason when nothing visible is left before the extension or the name is not allowed."},
 		},
 	},
 	{
