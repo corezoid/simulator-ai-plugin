@@ -16,6 +16,13 @@
   from control-cdu-doc.
 
 ### Changed
+- The core skill's answer rules: never show a raw unix timestamp; read a date-only `calendar`
+  field in its own `timeZoneOffset`; apply only the filter conditions the user set
+  (no silent dropping by status); a past value of an actor field is unknown here (no history
+  tool), never "it did not change".
+- The reactions skill explains that no search tool reads comment text and gives the scan recipe
+  (`getReactions` per candidate actor, ask the user first above 30 actors, report what was
+  scanned).
 - Chat skills and `chats.md` document the pong-server direct-chat rule (CE-16382): the two people of a p2p
   chat are the owner and whoever has `view`; `updateActor` on a p2p chat is refused with 403 when it changes
   `data.chatType` away from p2p (or into p2p with more than two people); a share that would add a third person
