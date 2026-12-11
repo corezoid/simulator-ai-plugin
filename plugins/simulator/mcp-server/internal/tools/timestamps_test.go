@@ -5,8 +5,9 @@ import (
 	"testing"
 )
 
-// pong reads every from/to read bound as Unix MILLISECONDS; a value in seconds
-// lands in January 1970 and a balance-on-a-date read silently returns 0. These tests assert what is actually sent: seconds become ms, ms
+// pong reads the from/to bounds of these reads as Unix milliseconds; a value
+// in seconds lands in January 1970 and a balance-on-a-date read silently
+// returns 0. These tests check what is actually sent: seconds become ms, ms
 // pass unchanged, and an absent bound stays absent.
 
 const (
@@ -141,8 +142,8 @@ func TestBodyTimestampsSecondsToMillis(t *testing.T) {
 	}
 }
 
-// pong converts a seconds originalDate itself (helpers/accounts/originalDate.js),
-// so createTransaction sends it exactly as given.
+// The plugin does not convert originalDate: createTransaction sends it exactly
+// as given.
 func TestCreateTransactionOriginalDateSentAsGiven(t *testing.T) {
 	for _, v := range []float64{tsSeconds, tsMillis} {
 		c, rec := setup(t)
