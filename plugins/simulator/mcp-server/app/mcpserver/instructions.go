@@ -8,10 +8,10 @@ import (
 	"github.com/mark3labs/mcp-go/server"
 )
 
-// Instructions is sent in the initialize response of the workspace servers, so
-// the model learns what a graph is even with no skill loaded. The
-// simulator-graph skill holds the detailed rule. A session bound to one actor
-// gets none (NewActorServer, or an actor-bound session of the stateless
+// Instructions is sent in the initialize (and server/discover) response of the
+// workspace servers, so the model learns what a graph is even with no skill
+// loaded. The simulator-graph skill holds the detailed rule. A session bound to
+// one actor gets none (NewActorServer, or an actor-bound session of the stateless
 // server): it cannot link several actors to each other.
 const Instructions = "A Simulator.Company graph is actors (nodes) and the links (edges) between them, " +
 	"placed on a layer; nodes without edges are a list, not a graph. " +

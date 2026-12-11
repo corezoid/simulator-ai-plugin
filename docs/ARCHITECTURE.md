@@ -63,8 +63,8 @@ Two layers cooperate:
   a generic passthrough; a drift gate keeps those descriptors honest against the backend.
 
 The workspace servers (local and hosted) also send short MCP `instructions` in the `initialize`
-response (`app/mcpserver/instructions.go`): what a graph is and that the links between related
-actors on a layer are created and placed by default. The `simulator-graph` skill holds the
+(and `server/discover`) response (`app/mcpserver/instructions.go`): what a graph is and that the
+links between related actors on a layer are created and placed by default. The `simulator-graph` skill holds the
 detail; the per-actor server and actor-bound sessions of the hosted server get none.
 
 This separation is deliberate: the tool set can evolve without touching the skills, and the
