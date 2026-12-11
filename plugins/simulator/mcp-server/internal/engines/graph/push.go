@@ -955,9 +955,10 @@ func (s *GraphSyncer) pushGraph(ctx context.Context, graph GraphFile, layerID st
 		return result, fmt.Errorf("fetch layer edges: %w", err)
 	}
 	if !partialMode && graph.noEdgesKey && len(serverEdges) > 0 {
-		return result, fmt.Errorf("the file has no `edges:` key, so a full sync would remove all %d edge(s) on the layer; "+
-			"list them under `edges:` (pullGraphFile writes them) or write `edges: []` to remove them. Nothing was changed",
-			len(serverEdges))
+		return result, fmt.Errorf("the file has no `edges:` key, so a full sync would remove all %d edge(s) on the layer. "+
+			"Nothing was changed. List the layer's edges under `edges:` (read them with getLayerActorsPaginated; "+
+			"pullGraphFile would overwrite this file), or give the changed actors `action: update` for a partial push, "+
+			"which leaves unlisted actors and edges alone", len(serverEdges))
 	}
 
 	serverActorByUUID := make(map[string]layerActor, len(serverActors))

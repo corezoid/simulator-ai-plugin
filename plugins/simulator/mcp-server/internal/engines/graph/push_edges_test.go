@@ -149,7 +149,8 @@ func TestPushGraphRefusesFileWithoutEdgesKeyOverLayerEdges(t *testing.T) {
 		t.Fatalf("parse: %v", err)
 	}
 	_, err = newGraphSyncer(srv.URL, "t", "ws-push-noedges").pushGraph(context.Background(), g, layer)
-	if err == nil || !strings.Contains(err.Error(), "no `edges:` key") || !strings.Contains(err.Error(), "Nothing was changed") {
+	if err == nil || !strings.Contains(err.Error(), "no `edges:` key") || !strings.Contains(err.Error(), "Nothing was changed") ||
+		!strings.Contains(err.Error(), "action: update") {
 		t.Fatalf("err = %v, want a refusal about the missing edges key", err)
 	}
 	if m.writes != 0 {
@@ -166,8 +167,77 @@ func TestParseGraphFileKeys(t *testing.T) {
 	if err != nil || g.noEdgesKey {
 		t.Errorf("edges: []: noEdgesKey = %v, err = %v; want false, nil", g.noEdgesKey, err)
 	}
+	for _, raw := range []string{"", "# only a comment\n"} {
+		if _, err := parseGraphFile([]byte(raw)); err == nil || !strings.Contains(err.Error(), "empty") {
+			t.Errorf("file %q: err = %v, want an empty-file refusal", raw, err)
+		}
+	}
+	g, err = parseGraphFile([]byte("layerId: L\nactors: []\nedges: []\nsim:\n  steps: 3\n"))
+	if err != nil {
+		t.Errorf("sim: section must be ignored, got %v", err)
+	}
 	_, err = parseGraphFile([]byte("layerId: L\nactors: []\nlinks:\n  - {source: a, target: b}\n"))
 	if err == nil || !strings.Contains(err.Error(), "links") || !strings.Contains(err.Error(), "rename it to `edges:`") {
 		t.Errorf("links: key: err = %v, want a refusal naming links", err)
+	}
+}
+
+// A partial push (an `action:` on an item) without an `edges:` key leaves the
+// layer's edges alone: nothing is deleted and nothing is refused.
+func TestPushGraphPartialWithoutEdgesKeyDeletesNothing(t *testing.T) {
+	const layer = "99999999-9999-9999-9999-999999999999"
+	const actor = "88888888-8888-8888-8888-888888888888"
+	m := &pushMock{
+		layerNodes: `[{"id":"` + actor + `","laId":7}]`,
+		layerEdges: `[{"id":"e1","source":"` + actor + `","target":"` + actor + `","laId":9}]`,
+	}
+	srv := m.server(t)
+
+	g, err := parseGraphFile([]byte("layerId: " + layer + "\nactors:\n  - id: " + actor + "\n    title: A\n    action: update\n"))
+	if err != nil {
+		t.Fatalf("parse: %v", err)
+	}
+	res, err := newGraphSyncer(srv.URL, "t", "ws-push-partial").pushGraph(context.Background(), g, layer)
+	if err != nil {
+		t.Fatalf("pushGraph: %v", err)
+	}
+	if res.EdgesDeleted != 0 || res.ActorsDeleted != 0 {
+		t.Errorf("deleted %d edge(s), %d actor(s); want none", res.EdgesDeleted, res.ActorsDeleted)
+	}
+	for _, batch := range m.manage {
+		for _, it := range batch {
+			if it.Action == "delete" {
+				t.Errorf("delete sent in a partial push: %+v", it)
+			}
+		}
+	}
+}
+
+// A full-sync file with an explicit `edges: []` still removes the layer's edges.
+func TestPushGraphExplicitEmptyEdgesDeletesLayerEdges(t *testing.T) {
+	const layer = "aaaaaaaa-0000-0000-0000-000000000001"
+	const actor = "88888888-8888-8888-8888-888888888888"
+	m := &pushMock{
+		layerNodes: `[{"id":"` + actor + `","laId":7}]`,
+		layerEdges: `[{"id":"e1","source":"` + actor + `","target":"` + actor + `","laId":9}]`,
+	}
+	srv := m.server(t)
+
+	g, err := parseGraphFile([]byte("layerId: " + layer + "\nactors:\n  - id: " + actor + "\n    title: A\nedges: []\n"))
+	if err != nil {
+		t.Fatalf("parse: %v", err)
+	}
+	res, err := newGraphSyncer(srv.URL, "t", "ws-push-emptyedges").pushGraph(context.Background(), g, layer)
+	if err != nil {
+		t.Fatalf("pushGraph: %v", err)
+	}
+	deleted := false
+	for _, it := range m.edgeItems() {
+		if it.Action == "delete" && it.Data.ID == "e1" && it.Data.LaID == 9 {
+			deleted = true
+		}
+	}
+	if res.EdgesDeleted != 1 || !deleted {
+		t.Errorf("EdgesDeleted = %d, delete sent = %v; want 1, true", res.EdgesDeleted, deleted)
 	}
 }

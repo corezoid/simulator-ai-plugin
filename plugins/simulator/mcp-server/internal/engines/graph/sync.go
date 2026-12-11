@@ -3,6 +3,7 @@ package graph
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"os"
@@ -26,24 +27,28 @@ type GraphFile struct {
 	noEdgesKey bool
 }
 
-// parseGraphFile parses a graph YAML file and refuses top-level keys the format
-// does not define: a misspelled edge list (`links:`) would otherwise be dropped
-// silently and read as "no edges".
+// parseGraphFile parses a graph YAML file. It refuses an empty file and
+// top-level keys the format does not define: a misspelled edge list (`links:`)
+// would otherwise be dropped silently and read as "no edges", and an empty file
+// read as "the layer is empty". `sim:` sections (docs/simulation) are ignored.
 func parseGraphFile(raw []byte) (GraphFile, error) {
 	var graph GraphFile
+	graph.noEdgesKey = true
 	if err := yaml.Unmarshal(raw, &graph); err != nil {
-		return graph, err
+		return graph, fmt.Errorf("cannot parse YAML: %w", err)
 	}
 	var doc yaml.Node
-	if err := yaml.Unmarshal(raw, &doc); err != nil || len(doc.Content) == 0 || doc.Content[0].Kind != yaml.MappingNode {
-		return graph, nil //nolint:nilerr // not a mapping at the top: the typed parse above already accepted it
+	if err := yaml.Unmarshal(raw, &doc); err != nil {
+		return graph, fmt.Errorf("cannot parse YAML: %w", err)
 	}
-	graph.noEdgesKey = true
+	if len(doc.Content) == 0 || doc.Content[0].Kind != yaml.MappingNode {
+		return graph, errors.New("the file is empty or not a YAML mapping: a graph file has `layerId`, `actors` and `edges`")
+	}
 	var unknown []string
 	top := doc.Content[0].Content // key, value, key, value, …
 	for i := 0; i+1 < len(top); i += 2 {
 		switch top[i].Value {
-		case "layerId", "actors":
+		case "layerId", "actors", "sim":
 		case "edges":
 			graph.noEdgesKey = false
 		default:
@@ -222,7 +227,7 @@ func handlePushGraphFile(ctx context.Context, req mcp.CallToolRequest) (*mcp.Cal
 
 	graph, parseErr := parseGraphFile(rawData)
 	if parseErr != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("[Error] cannot parse YAML %s: %v", filePath, parseErr)), nil
+		return mcp.NewToolResultError(fmt.Sprintf("[Error] %s: %v", filePath, parseErr)), nil
 	}
 
 	result, syncErr := PushGraphFile(graph, ecore.WorkspaceIDForContext(ctx), layerID, ecore.AuthHeaderForContext(ctx), ecore.BuildBaseURLForContext(ctx))
