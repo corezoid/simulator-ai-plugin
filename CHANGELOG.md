@@ -10,6 +10,9 @@
   that a page sends one `/send` at a time.
 
 ### Fixed
+- The core skill and the link/layer reference used field names no tool takes (`type_id`,
+  `from_actor_id` → `to_actor_id`, a link's `data`) and layer types that do not exist. They now
+  say `source` → `target`, `edgeTypeId`, `name`, `weight`, and a layer `type` of `graph` or `tree`.
 - `pushSmartForm` rejected page configs that use components and keys added to the renderer since
   June (`extra.ignoreFormValidity` on a button, the `progressBar` class, the `extra` keys of the
   `graph`/`reactions` widgets, `table.extra.showScrollToTop`): the bundled CDU swagger is refreshed

@@ -58,12 +58,12 @@ The LayerToEdges relationship tracks which edges (connections between actors) ap
 
 ## Layer Types
 
-The platform supports different layer types:
+The `Layers` system form has a `type` field with two values:
 
-- **Graph Layers** - Standard visualization with free positioning of actors
-- **Tree Layers** - Hierarchical visualization with automatic layout
-- **Process Layers** - Specialized for business process visualization
-- **Dashboard Layers** - For data visualization and reporting
+- **`graph`** - free positioning of actors
+- **`tree`** - hierarchical view
+
+Processes, charts and dashboards are not layer types: they are actors placed on a layer.
 
 ## API Endpoints
 
@@ -143,8 +143,7 @@ Layers use multiple tables to track relationships:
       "le_id": "le_123456",
       "source_la_id": "la_345678",
       "target_la_id": "la_456789",
-      "type_id": 1,
-      "type_name": "Process Flow"
+      "edge_type_id": 1
     }
   ]
 }

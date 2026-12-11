@@ -12,10 +12,11 @@ Links connect actors to each other, creating a graph-like structure. Each link h
 |----------|------|-------------|
 | id | String | Unique identifier for the link |
 | acc_id | String | Workspace ID the link belongs to |
-| source_id | String | ID of the source actor |
-| target_id | String | ID of the target actor |
-| type_id | Integer | ID of the link type |
-| data | JSON | Custom data associated with the link |
+| source | String | ID of the source actor |
+| target | String | ID of the target actor |
+| edge_type_id | Integer | ID of the link type (API and tools: `edgeTypeId`) |
+| name | Text | Optional label of the link |
+| weight | Number | Optional weight (on a money link, the amount) |
 | created_at | Integer | Unix timestamp of creation time |
 | updated_at | Integer | Unix timestamp of last update |
 
@@ -144,13 +145,11 @@ Link types are stored in the `edges_types` table with:
 ```json
 {
   "id": "link_123456",
-  "source_id": "actor_123",
-  "target_id": "actor_456",
-  "type_id": 42,
-  "data": {
-    "weight": 0.75,
-    "notes": "Primary connection"
-  },
+  "source": "actor_123",
+  "target": "actor_456",
+  "edgeTypeId": 42,
+  "name": "Primary connection",
+  "weight": 0.75,
   "created_at": 1621459200,
   "updated_at": 1621545600
 }
