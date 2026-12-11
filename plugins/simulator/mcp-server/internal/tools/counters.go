@@ -40,13 +40,14 @@ var counterOps = []Operation{
 	{
 		Name: "getCounters", Method: "POST", Path: "/counters/list/{accId}",
 		Summary: "Read counter balances/values in bulk (Scylla-backed — fast, no transaction history). Body selects which counters by actor ref + account name.",
+		Resolve: msTimestamps("from", "to"),
 		Params: []Param{
 			{Name: "accId", In: InPath, Type: "string", Required: true, Desc: "Workspace id. Defaults to the configured workspace if omitted."},
 			{Name: "items", In: InBodyRoot, Type: "array", Required: true, Desc: "Array (1-30) of " +
 				"{formId:int, actorRef:string, accountName:string, currency:string, " +
 				"incomeType:\"debit\"|\"credit\", type:\"counter\"|\"uniqCounter\"} — all required."},
-			{Name: "from", In: InQuery, Type: "number", Desc: "Period start (unixtime)."},
-			{Name: "to", In: InQuery, Type: "number", Desc: "Period end (unixtime)."},
+			{Name: "from", In: InQuery, Type: "number", Desc: "Period start, Unix ms."},
+			{Name: "to", In: InQuery, Type: "number", Desc: "Period end, Unix ms."},
 			{Name: "highPrecision", In: InQuery, Type: "boolean", Desc: "Return sums with high precision."},
 		},
 	},
