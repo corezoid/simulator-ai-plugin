@@ -67,8 +67,10 @@ func resolveHierarchyForLinks(ctx context.Context, args map[string]any, c *apicl
 // requireEdgeLaIDs refuses a manageLayerActors call that places an edge without
 // both laIdSource and laIdTarget. pong accepts that on purpose: it checks that
 // both actors are on the layer (validateLayerAccess.js) and stores NULL laIds.
-// But the layer loaders find edges by laId (graphLayersDB.js), so such an edge
-// is counted and not drawn. Nodes, deletes and complete edges pass unchanged.
+// The open-layer skeleton returns that row (graphLayersDB.js getLayerSkeleton),
+// but the editor attaches skeleton edges only by laId (pong-front-end
+// graphDiscovery.js), and the viewport, Gantt and page loaders do not return it
+// at all: it is counted and not drawn. Other items pass unchanged.
 func requireEdgeLaIDs(_ context.Context, args map[string]any, _ *apiclient.Client) error {
 	items, ok := args["items"].([]any)
 	if !ok {
@@ -242,7 +244,7 @@ var graphOps = []Operation{
 	},
 	{
 		Name: "manageLayerActors", Method: "POST", Path: "/graph_layers/actors/{actorId}",
-		Summary: "Place or remove nodes/edges on a layer. Pass an array of {action: create|delete, data: {id, type: node|edge, position?}} items. An edge create needs both laIdSource and laIdTarget (its nodes' laIds on this layer). An edge placement may also carry a line style — see `items`. A NODE placement can render the actor's `description` as a borderless text label instead of a node circle via `data.layerSettings:{isTextNode:true, textNodeScale:1.5, textWidth:300, textHeight:50}` — size the box to the text (≈16·scale px/char) or it wraps and breaks; see the simulator-graph skill.",
+		Summary: "Place or remove nodes/edges on a layer. Pass an array of {action: create|delete, data: {id, type: node|edge, position?}} items. An edge placement may also carry a line style — see `items`. A NODE placement can render the actor's `description` as a borderless text label instead of a node circle via `data.layerSettings:{isTextNode:true, textNodeScale:1.5, textWidth:300, textHeight:50}` — size the box to the text (≈16·scale px/char) or it wraps and breaks; see the simulator-graph skill.",
 		Resolve: requireEdgeLaIDs,
 		Params: []Param{
 			{Name: "actorId", In: InPath, Type: "string", Required: true, Desc: "Layer actor UUID."},

@@ -12,7 +12,7 @@
 ### Fixed
 - `manageLayerActors` refuses an edge `create` item that lacks `laIdSource` or `laIdTarget` and says
   where to get them (the `nodesMap` of the node placement, or `getAllLayerPlacements`). pong stores
-  such an edge placement with NULL laIds, counts it, and does not draw it.
+  such an edge with NULL laIds and counts it; the editor does not draw it.
 - `pushSmartForm` rejected page configs that use components and keys added to the renderer since
   June (`extra.ignoreFormValidity` on a button, the `progressBar` class, the `extra` keys of the
   `graph`/`reactions` widgets, `table.extra.showScrollToTop`): the bundled CDU swagger is refreshed
