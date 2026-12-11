@@ -665,7 +665,7 @@ https://<host>/actors_graph/<workspaceId>/graph/<graphActorId>/layers/<layerActo
 // READING A LAYER — default to the paginated read; it works for a layer of ANY size.
 // Start with layerStats to learn the counts, then page nodes and edges:
 layerStats(actorId="<layerActorId>")                     // node/edge counts — call first
-getLayerActorsPaginated(actorId="<layerActorId>", type="nodes", limit=50, offset=0)  // walk offset until a short/empty page
+getLayerActorsPaginated(actorId="<layerActorId>", type="nodes", limit=50, offset=0)  // offset += limit; stop only at an EMPTY page (a short page is not the last)
 getLayerActorsPaginated(actorId="<layerActorId>", type="edges", limit=50, offset=0)  // then the edges
 getAllLayerPlacements(layerId="<layerActorId>")          // nodes-only one-shot shortcut (engine tool, any size)
 searchLayerActors(actorId="<layerActorId>", query="...")
