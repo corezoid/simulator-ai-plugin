@@ -87,6 +87,17 @@ getReactionsStats(actorId="<parent actor UUID>")                     # counts by
 - `view=tree` returns the nested reply tree; `flat` a flat list; `thread` a single thread.
 - `parentId` narrows to the replies under one reaction; `from`/`to` filter by created time.
 
+### Finding text in comments
+
+No search tool looks inside comment text: `searchAll` (any `filters`, text or semantic) and
+`searchActors` match actors only, and a plain-text mention (no `@`) creates no link. To answer
+"where is X mentioned in the comments":
+
+1. Narrow the candidate actors first (the layer's actors, a form, or the actors the user named).
+2. Read `getReactions(actorId=…, view="flat", limit=30)` for each candidate, paging with
+   `offset`, and match the text in each `description`.
+3. In the answer, say which actors you scanned. "Not found" holds only for that set.
+
 ## AI agent reactions (`extra.mcp`)
 
 A reaction can be handed to the platform's **AI agent** by creating it with
