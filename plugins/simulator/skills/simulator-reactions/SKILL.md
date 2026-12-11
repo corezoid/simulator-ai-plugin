@@ -90,14 +90,20 @@ getReactionsStats(actorId="<parent actor UUID>")                     # counts by
 ### Finding text in comments
 
 No search tool looks inside comment text: `searchAll` (any `filters`, text or semantic) and
-`searchActors` match actors only, and a plain-text mention (no `@`) creates no link. To answer
-"where is X mentioned in the comments":
+`searchActors` never return comments. A mention, plain text or an `@` chip, creates no link
+either: a chip is only a `[actor=<id> …]Title[/actor]` (or `[user=…]`) tag inside `description`.
+To answer "where is X mentioned in the comments":
 
 1. Narrow the candidate actors first (the layer's actors, a form, or the actors the user named).
    More than 30 left: tell the user how many and ask before scanning them, or narrow further.
 2. Read `getReactions(actorId=…, view="flat", limit=30)` for each candidate, paging with
-   `offset`, and match the text in each `description`.
+   `offset` until `offset >= total` (the response carries `total`) or a page comes back empty.
+   Match the name in each `description` and, for an actor, also `[actor=` followed by its id
+   (a chip label goes stale after a rename).
 3. In the answer, say which actors you scanned. "Not found" holds only for that set.
+
+If `getReactions` has no `actorId` parameter (an actor-scoped session), only this actor's
+comments are readable; say so.
 
 ## AI agent reactions (`extra.mcp`)
 
