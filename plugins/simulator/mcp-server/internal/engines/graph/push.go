@@ -21,7 +21,10 @@ type PushGraphResult struct {
 	UpdatedGraph                                                                  GraphFile
 	ActorsCreated, ActorsUpdated, ActorsUnchanged, ActorsDeleted, ActorsRecreated int
 	EdgesCreated, EdgesDeleted                                                    int
-	Changes                                                                       map[string]string
+	// EdgesNotPlaced counts links created but not drawn on the layer because an
+	// endpoint actor has no placement there; each one is also named in Warnings.
+	EdgesNotPlaced int
+	Changes        map[string]string
 	// Warnings collects non-fatal problems (e.g. a position update the server
 	// rejected) so the caller can report them instead of silently claiming success.
 	Warnings []string
@@ -778,7 +781,10 @@ func (s *GraphSyncer) updateGraphActor(ctx context.Context, sa layerActor, fa Gr
 	return true, nil
 }
 
-func (s *GraphSyncer) callManageLayer(ctx context.Context, layerID string, items []manageLayerItem) error {
+// callManageLayer sends the items in batches of 50 and returns the laId of every
+// node placed, by actor UUID, from each response's data.nodesMap.
+func (s *GraphSyncer) callManageLayer(ctx context.Context, layerID string, items []manageLayerItem) (map[string]int, error) {
+	placed := map[string]int{}
 	const batchSize = 50
 	for i := 0; i < len(items); i += batchSize {
 		end := i + batchSize
@@ -801,11 +807,27 @@ func (s *GraphSyncer) callManageLayer(ctx context.Context, layerID string, items
 		}
 
 		u := fmt.Sprintf("%s/graph_layers/actors/%s", s.baseURL, ecore.Seg(layerID))
-		if _, err := s.post(ctx, u, bodyToSend); err != nil {
-			return fmt.Errorf("manageLayer batch %d: %w", i/batchSize, err)
+		respBytes, err := s.post(ctx, u, bodyToSend)
+		if err != nil {
+			return placed, fmt.Errorf("manageLayer batch %d: %w", i/batchSize, err)
+		}
+		var resp struct {
+			Data struct {
+				NodesMap []struct {
+					LaID    flexInt `json:"laId"`
+					ActorID string  `json:"actorId"`
+				} `json:"nodesMap"`
+			} `json:"data"`
+		}
+		if json.Unmarshal(respBytes, &resp) == nil {
+			for _, n := range resp.Data.NodesMap {
+				if n.ActorID != "" && n.LaID != 0 {
+					placed[n.ActorID] = int(n.LaID)
+				}
+			}
 		}
 	}
-	return nil
+	return placed, nil
 }
 
 func (s *GraphSyncer) updatePositions(ctx context.Context, layerID string, updates []map[string]interface{}) error {
@@ -931,6 +953,12 @@ func (s *GraphSyncer) pushGraph(ctx context.Context, graph GraphFile, layerID st
 	serverEdges, err := s.fetchLayerEdges(ctx, graph.LayerID)
 	if err != nil {
 		return result, fmt.Errorf("fetch layer edges: %w", err)
+	}
+	if !partialMode && graph.noEdgesKey && len(serverEdges) > 0 {
+		return result, fmt.Errorf("the file has no `edges:` key, so a full sync would remove all %d edge(s) on the layer. "+
+			"Nothing was changed. List the layer's edges under `edges:` (read them with getLayerActorsPaginated; "+
+			"pullGraphFile would overwrite this file), or give the changed actors `action: update` for a partial push, "+
+			"which leaves unlisted actors and edges alone", len(serverEdges))
 	}
 
 	serverActorByUUID := make(map[string]layerActor, len(serverActors))
@@ -1084,9 +1112,25 @@ func (s *GraphSyncer) pushGraph(ctx context.Context, graph GraphFile, layerID st
 		}
 	}
 
+	// laIDByUUID: each node's placement after the node pass — what was on the
+	// layer, minus what this push removes, plus the laIds the manage response
+	// reports for the nodes it placed.
+	laIDByUUID := make(map[string]int, len(serverActors)+len(nodeManageItems))
+	for _, a := range serverActors {
+		laIDByUUID[a.ID] = a.LaID
+	}
+	for _, it := range nodeManageItems {
+		if it.Action == "delete" {
+			delete(laIDByUUID, it.Data.ID)
+		}
+	}
 	if len(nodeManageItems) > 0 {
-		if err := s.callManageLayer(ctx, graph.LayerID, nodeManageItems); err != nil {
+		placed, err := s.callManageLayer(ctx, graph.LayerID, nodeManageItems)
+		if err != nil {
 			return result, fmt.Errorf("manageLayer nodes: %w", err)
+		}
+		for id, laID := range placed {
+			laIDByUUID[id] = laID
 		}
 	}
 
@@ -1112,17 +1156,30 @@ func (s *GraphSyncer) pushGraph(ctx context.Context, graph GraphFile, layerID st
 	}
 	result.UpdatedGraph = graph
 
-	// Re-fetch actors to obtain laId for newly added nodes (required for edge placement).
-	updatedActors, err := s.fetchLayerActors(ctx, graph.LayerID)
-	if err != nil {
-		return result, fmt.Errorf("re-fetch layer actors: %w", err)
+	// Re-read the layer only when an edge still to be placed has an endpoint with
+	// no known laId (e.g. a response without nodesMap); known laIds are kept.
+	needsReread := false
+	for _, e := range graph.Edges {
+		_, exists := serverEdgeByPair[edgePair{e.Source, e.Target}]
+		if (!partialMode || e.Action != "del") && !exists && (laIDByUUID[e.Source] == 0 || laIDByUUID[e.Target] == 0) {
+			needsReread = true
+			break
+		}
 	}
-	laIDByUUID := make(map[string]int, len(updatedActors))
-	for _, a := range updatedActors {
-		laIDByUUID[a.ID] = a.LaID
+	if needsReread {
+		updatedActors, err := s.fetchLayerActors(ctx, graph.LayerID)
+		if err != nil {
+			return result, fmt.Errorf("re-fetch layer actors: %w", err)
+		}
+		for _, a := range updatedActors {
+			if laIDByUUID[a.ID] == 0 {
+				laIDByUUID[a.ID] = a.LaID
+			}
+		}
 	}
 
 	var edgeManageItems []manageLayerItem
+	var notPlaced []string
 	fileEdgePairs := make(map[edgePair]bool, len(graph.Edges))
 
 	for _, e := range graph.Edges {
@@ -1170,10 +1227,17 @@ func (s *GraphSyncer) pushGraph(ctx context.Context, graph GraphFile, layerID st
 			} else {
 				// The link relationship was created server-side, but at least one
 				// endpoint is not placed on this layer (laId == 0), so it can't be
-				// drawn on the canvas. Don't count it as a placed edge.
+				// drawn on the canvas. Don't count it as a placed edge; report it.
 				log.Printf("Warning: edge %s→%s created but not placed on layer (missing laId: src=%d tgt=%d)", srcUUID, tgtUUID, srcLaID, tgtLaID)
+				notPlaced = append(notPlaced, srcUUID+"→"+tgtUUID)
 			}
 		}
+	}
+	if len(notPlaced) > 0 {
+		result.EdgesNotPlaced = len(notPlaced)
+		result.Warnings = append(result.Warnings, fmt.Sprintf(
+			"%d edge(s) were created as links but not drawn, because an endpoint actor is not placed on the layer: %s. "+
+				"Add the missing actor to `actors:` and push again", len(notPlaced), strings.Join(notPlaced, "; ")))
 	}
 
 	// In full sync mode delete server edges not present in the file.
@@ -1193,7 +1257,7 @@ func (s *GraphSyncer) pushGraph(ctx context.Context, graph GraphFile, layerID st
 	}
 
 	if len(edgeManageItems) > 0 {
-		if err := s.callManageLayer(ctx, graph.LayerID, edgeManageItems); err != nil {
+		if _, err := s.callManageLayer(ctx, graph.LayerID, edgeManageItems); err != nil {
 			return result, fmt.Errorf("manageLayer edges: %w", err)
 		}
 	}
