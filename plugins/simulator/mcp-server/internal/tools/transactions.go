@@ -36,7 +36,7 @@ var transactionOps = []Operation{
 		Name: "getTransactions", Method: "GET", Path: "/transactions/{actorId}",
 		Summary: "List transactions for one account on an actor. " +
 			"Without BOTH `from` and `to` only the current month is listed; pass both for older ones " +
-			"(Unix ms, seconds are converted; by entry time, not business date; at most 366 days apart).",
+			"(Unix ms; by entry time, not business date; at most 366 days apart).",
 		Resolve: msTimestamps("from", "to"),
 		Params: []Param{
 			{Name: "actorId", In: InPath, Type: "string", Required: true, Desc: "Actor UUID."},
@@ -119,7 +119,7 @@ var transactionOps = []Operation{
 	{
 		Name: "filterTransfers", Method: "POST", Path: "/transfers/filter/{accId}",
 		Summary: "List/filter transfers in a workspace over a time window, optionally by account, actor, amount, direction or text. " +
-			"`from`/`to` are Unix ms (seconds are converted), by entry time, at most 366 days apart.",
+			"`from`/`to` are Unix ms, by entry time, at most 366 days apart.",
 		Resolve: msTimestamps("from", "to"),
 		Params: []Param{
 			{Name: "accId", In: InPath, Type: "string", Required: true, Desc: "Workspace id. Defaults to the configured workspace if omitted."},

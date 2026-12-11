@@ -41,7 +41,7 @@ var accountOps = []Operation{
 	{
 		Name: "getAccounts", Method: "GET", Path: "/accounts/{actorId}",
 		Summary: "List the accounts on an actor with their balances. " +
-			"DATES: `from`/`to` are Unix ms (seconds are converted). Balance on a date: pass only `to` (end of day: 23:59:59.999 in the user's time zone). `from` + `to` gives the turnover of that window, not a balance. " +
+			"DATES: `from`/`to` are Unix ms. Balance on a date: pass only `to` (end of day: 23:59:59.999 in the user's time zone). `from` + `to` gives the turnover of that window, not a balance. " +
 			"The returned `amount` is the real balance value as a decimal (e.g. 1600 = 1600 USD); the currency `precision` only controls display rounding — do NOT divide by 10^precision. " +
 			"PAGINATION: the backend's default page is ~30 rows and the response carries NO has-more marker, so accounts created last (usually the ones you are looking for) silently fall off the first page — this tool therefore requests limit=100 (the backend max) when you don't pass `limit` yourself. If an actor may hold more than 100 accounts, page with `offset` until a short page. Note `total:true` counts only fact-type accounts. " +
 			"An account you KNOW exists (createAccount succeeded / \"already exist\") but that never appears in any page means you lack access to its (nameId, currencyId) PAIR — see createAccountPair.",
@@ -179,7 +179,7 @@ var accountOps = []Operation{
 		Name: "getAccount", Method: "GET", Path: "/accounts/single/{accountId}",
 		Resolve: msTimestamps("from", "to"),
 		Summary: "Get one account by its id (balance, settings, optional privileges/turnover). " +
-			"DATES: `from`/`to` are Unix ms (seconds are converted). Balance on a date: pass only `to` (end of day: 23:59:59.999 in the user's time zone). `from` + `to` gives the turnover of that window, not a balance. " +
+			"DATES: `from`/`to` are Unix ms. Balance on a date: pass only `to` (end of day: 23:59:59.999 in the user's time zone). `from` + `to` gives the turnover of that window, not a balance. " +
 			"The `amount` is the real balance value as a decimal — do NOT scale by the currency precision.",
 		Params: []Param{
 			{Name: "accountId", In: InPath, Type: "string", Required: true, Desc: "Account id."},

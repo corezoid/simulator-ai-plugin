@@ -46,8 +46,8 @@ var counterOps = []Operation{
 			{Name: "items", In: InBodyRoot, Type: "array", Required: true, Desc: "Array (1-30) of " +
 				"{formId:int, actorRef:string, accountName:string, currency:string, " +
 				"incomeType:\"debit\"|\"credit\", type:\"counter\"|\"uniqCounter\"} — all required."},
-			{Name: "from", In: InQuery, Type: "number", Desc: "Period start, Unix ms (seconds are converted)."},
-			{Name: "to", In: InQuery, Type: "number", Desc: "Period end, Unix ms (seconds are converted)."},
+			{Name: "from", In: InQuery, Type: "number", Desc: "Period start, Unix ms."},
+			{Name: "to", In: InQuery, Type: "number", Desc: "Period end, Unix ms."},
 			{Name: "highPrecision", In: InQuery, Type: "boolean", Desc: "Return sums with high precision."},
 		},
 	},
