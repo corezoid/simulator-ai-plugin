@@ -56,7 +56,7 @@ func parseGraphFile(raw []byte) (GraphFile, error) {
 		}
 	}
 	if len(unknown) > 0 {
-		return graph, fmt.Errorf("unknown top-level key(s) %s: a graph file has only `layerId`, `actors` and `edges` "+
+		return graph, fmt.Errorf("unknown top-level key(s) %s: a graph file has only `layerId`, `actors`, `edges` and `sim` "+
 			"(if one of them is the edge list, rename it to `edges:`)", strings.Join(unknown, ", "))
 	}
 	return graph, nil
