@@ -94,6 +94,7 @@ No search tool looks inside comment text: `searchAll` (any `filters`, text or se
 "where is X mentioned in the comments":
 
 1. Narrow the candidate actors first (the layer's actors, a form, or the actors the user named).
+   More than 30 left: tell the user how many and ask before scanning them, or narrow further.
 2. Read `getReactions(actorId=…, view="flat", limit=30)` for each candidate, paging with
    `offset`, and match the text in each `description`.
 3. In the answer, say which actors you scanned. "Not found" holds only for that set.
