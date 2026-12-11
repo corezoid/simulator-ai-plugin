@@ -1076,7 +1076,7 @@
                 "properties": {
                   "title": {
                     "type": "string",
-                    "description": "New file name. Leading and trailing spaces (the JavaScript `trim()` set) are trimmed. The extension of the current name is kept: everything from its last dot unless a `/` follows that dot (a file named `.gitignore` is all extension; spaces and invisible characters at the end of the current name are ignored). It is appended unless the new name already ends with it (ASCII letters compared case-insensitively), so it is never doubled: `report` and `report.pdf` both give `report.pdf` for a PDF, and `b.txt` gives `b.txt.pdf`. HTTP 400 when nothing visible is left before the extension (empty, only spaces or invisible characters, only the extension), when the name contains control characters, U+2028/U+2029, or format characters other than the zero-width joiner and non-joiner (right-to-left and left-to-right marks, the tag characters of flag emoji and the soft hyphen are refused too), or when the result is longer than 255 characters with the extension. A character of a visible category that draws nothing (for example U+3164, U+2800, U+FE0F) still passes."
+                    "description": "New file name. It is trimmed and keeps the extension of the current name, added only when the name does not already end with it: `report` and `report.pdf` both give `report.pdf` for a PDF. HTTP 400 with the reason when nothing visible is left before the extension or the name is otherwise not allowed."
                   }
                 },
                 "required": [
