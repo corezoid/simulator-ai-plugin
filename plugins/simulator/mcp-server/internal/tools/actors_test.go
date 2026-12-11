@@ -1,6 +1,9 @@
 package tools
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 // TestActorHoleParam guards the `hole` flag exposed on createActor and
 // updateActor. The backend declares `hole` (boolean) on the actor
@@ -37,4 +40,23 @@ func TestActorHoleParam(t *testing.T) {
 			t.Errorf("%s: hole param Type = %q, want %q", name, hole.Type, "boolean")
 		}
 	}
+}
+
+// TestContextLayerIDDoesNotClaimPlacement: pong uses contextLayerId only to
+// number the default "Actor N" title (actors.js makeActorTitle); the actor is not
+// placed on the layer. The description must say so and point at manageLayerActors.
+func TestContextLayerIDDoesNotClaimPlacement(t *testing.T) {
+	op := opByName(t, "createActor")
+	for _, p := range op.Params {
+		if p.Name != "contextLayerId" {
+			continue
+		}
+		for _, want := range []string{"title", "does not place", "manageLayerActors"} {
+			if !strings.Contains(p.Desc, want) {
+				t.Errorf("contextLayerId description %q does not mention %q", p.Desc, want)
+			}
+		}
+		return
+	}
+	t.Fatal("createActor has no contextLayerId param")
 }

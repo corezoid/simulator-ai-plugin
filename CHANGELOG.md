@@ -10,6 +10,9 @@
   that a page sends one `/send` at a time.
 
 ### Fixed
+- `createActor` no longer describes `contextLayerId` as placing the actor on a layer: pong uses it
+  only to number the default "Actor N" title. The actors skill drops the `contextLayerId` example;
+  the graph skill's napkin recipe places the node with `manageLayerActors`.
 - `pushSmartForm` rejected page configs that use components and keys added to the renderer since
   June (`extra.ignoreFormValidity` on a button, the `progressBar` class, the `extra` keys of the
   `graph`/`reactions` widgets, `table.extra.showScrollToTop`): the bundled CDU swagger is refreshed
