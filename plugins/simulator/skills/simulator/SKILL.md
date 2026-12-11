@@ -129,7 +129,14 @@ These apply to **every** answer you produce, regardless of which sub-skill is ac
   (e.g. `18:30 (UTC+3)`): read `timeZoneOffset` from the UI-context / `control-events-context`
   (minutes, JS-style — `-180` = UTC+3; see [`ui-context.md`]($CLAUDE_PLUGIN_ROOT/docs/entities/ui-context.md)).
   If no `timeZoneOffset` is available (e.g. a plain Claude Code session), present the value in
-  **UTC and label it** (`15:30 UTC`). Never show an unlabelled or un-converted wall-clock time.
+  **UTC and label it** (`15:30 UTC`). Never show an unlabelled or un-converted wall-clock time,
+  and never put the raw number in the answer (`1772668800` means nothing to the user).
+  A `calendar` field value carries its own `timeZoneOffset` (the zone it was entered in): use
+  that one for the field, not the session's. If the field has no time part (`extra.time` is not
+  `true` on the form), give the date only.
+- **Filters.** Apply exactly the conditions the user asked for. Do not drop items because of
+  their status (draft, archived, rejected, …) or any other condition the user did not set. If
+  you think such a condition matters, answer for the full set and point it out.
 
 ---
 
@@ -343,7 +350,7 @@ Call tools by these exact names:
 - **Transactions:** `createTransaction`, `finalizeTransaction`, `getTransactions`, `createTransfer`, `getTransfer`
 - **Graph:** `createLink`, `massLink`, `getEdgeTypes`, `getLayerActors`, `manageLayerActors` (place/remove nodes & edges on a layer), plus engines `pullGraphFile`, `pushGraphFile`, `getAllLayerPlacements`, `compactGraphLayout`, `pruneLongEdges`, `createChart`, `updateChart` (reconfigure an existing chart — never hand-write a Dashboards `data.source`)
 - **Applications / smart forms:** `createApplication`, `createSmartForm`, `listSmartForms`, `manageAppContent` (read an application with `getActor` — it is an actor)
-- **Search:** `searchAll` — global workspace search across actors/users, **text or semantic** (vector); `filters` picks targets, `searchType=semantic` for meaning-based lookup
+- **Search:** `searchAll` — global workspace search across actors/users, **text or semantic** (vector); `filters` picks targets, `searchType=semantic` for meaning-based lookup. It does not see the text of comments; see `/simulator-reactions`
 - **Pictures:** `uploadActorPicture`, `uploadActorPictureBulk`
 - **Setup:** `set-environment` (choose a cloud preset or custom/local URL), `login`, `getWorkspaces` (list your workspaces by name), `set-workspace` (by `accId` or `name`)
 - **Web links:** `buildLink` — build a clickable web-app URL for an entity (`actor`, `event`, `chat`, `layer`, `graph`, `form`, `transaction`, `transfer`, `chart`, `meeting`, `settings`, …). Use it **whenever the user asks to "open", "show me", or "share a link to"** something, instead of composing the URL by hand — it resolves the right host (the active environment) and workspace for you.
