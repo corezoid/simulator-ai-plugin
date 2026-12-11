@@ -131,9 +131,10 @@ These apply to **every** answer you produce, regardless of which sub-skill is ac
   If no `timeZoneOffset` is available (e.g. a plain Claude Code session), present the value in
   **UTC and label it** (`15:30 UTC`). Never show an unlabelled or un-converted wall-clock time,
   and never put the raw number in the answer (`1772668800` means nothing to the user).
-  A `calendar` field value carries its own `timeZoneOffset` (the zone it was entered in): use
-  that one for the field, not the session's. If the field has no time part (`extra.time` is not
-  `true` on the form), give the date only.
+  Exception, date-only `calendar` fields: a field without a time part (`extra.time` is not
+  `true` on the form) or a `static` one stores midnight UTC with `timeZoneOffset` 0. Give its
+  date as stored, with no zone conversion. A `calendar` value with a time is converted like any
+  other timestamp (the web UI shows it in the viewer's zone).
 - **Filters.** Apply exactly the conditions the user asked for. Do not drop items because of
   their status (draft, archived, rejected, …) or any other condition the user did not set. If
   you think such a condition matters, answer for the full set and point it out.
