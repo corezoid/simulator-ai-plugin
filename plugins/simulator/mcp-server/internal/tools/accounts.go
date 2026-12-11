@@ -49,8 +49,8 @@ var accountOps = []Operation{
 		Params: []Param{
 			{Name: "actorId", In: InPath, Type: "string", Required: true, Desc: "Actor UUID."},
 			{Name: "accountType", In: InQuery, Type: "string", Enum: accountTypes, Desc: "Filter by account type."},
-			{Name: "from", In: InQuery, Type: "number", Desc: "Period start, Unix MILLISECONDS (seconds are converted). With `from` the amounts become the TURNOVER of the window, not a balance — omit it for a balance on a date."},
-			{Name: "to", In: InQuery, Type: "number", Desc: "Period end / as-of moment, Unix MILLISECONDS (seconds are converted). Alone = balance as at this moment (end of day = 23:59:59.999 of that day)."},
+			{Name: "from", In: InQuery, Type: "number", Desc: "Period start, Unix ms."},
+			{Name: "to", In: InQuery, Type: "number", Desc: "Period end / as-of moment, Unix ms."},
 			{Name: "incomeType", In: InQuery, Type: "string", Enum: []string{"debit", "credit"}, Desc: "Restrict the period turnover to one direction (debit = outgoing, credit = incoming)."},
 			{Name: "amountFrom", In: InQuery, Type: "number", Desc: "Only accounts whose (period) amount is >= this value."},
 			{Name: "amountTo", In: InQuery, Type: "number", Desc: "Only accounts whose (period) amount is <= this value."},
@@ -64,7 +64,7 @@ var accountOps = []Operation{
 			{Name: "limit", In: InQuery, Type: "number", Desc: "Page size (max 100; defaults to 100 — the backend's own default is ~30 with no has-more marker)."},
 			{Name: "offset", In: InQuery, Type: "number", Desc: "Page offset."},
 			fieldFilterParam("id,accountName,currencyName,amount,availableAmount,incomeType,counterType"),
-			{Name: "highPrecision", In: InQuery, Type: "boolean", Desc: "With `from`/`to`: sum the transactions themselves by ENTRY time (`created_at`) instead of the counters by business date. Do NOT use it for a balance on a date when transactions may be backdated (`originalDate`)."},
+			{Name: "highPrecision", In: InQuery, Type: "boolean", Desc: "Sums by entry time (`created_at`); leave off for a balance on a date."},
 		},
 	},
 	{
@@ -183,11 +183,11 @@ var accountOps = []Operation{
 			"The `amount` is the real balance value as a decimal — do NOT scale by the currency precision.",
 		Params: []Param{
 			{Name: "accountId", In: InPath, Type: "string", Required: true, Desc: "Account id."},
-			{Name: "from", In: InQuery, Type: "number", Desc: "Period start, Unix MILLISECONDS (seconds are converted). With `from` the amount becomes the TURNOVER of the window, not a balance — omit it for a balance on a date."},
-			{Name: "to", In: InQuery, Type: "number", Desc: "Period end / as-of moment, Unix MILLISECONDS (seconds are converted). Alone = balance as at this moment (end of day = 23:59:59.999 of that day)."},
-			{Name: "trsCount", In: InQuery, Type: "boolean", Desc: "Include the transaction count (with `from`+`to`: counted by entry time inside the window)."},
+			{Name: "from", In: InQuery, Type: "number", Desc: "Period start, Unix ms."},
+			{Name: "to", In: InQuery, Type: "number", Desc: "Period end / as-of moment, Unix ms."},
+			{Name: "trsCount", In: InQuery, Type: "boolean", Desc: "Include the transaction count."},
 			{Name: "withPrivs", In: InQuery, Type: "boolean", Desc: "Include the caller's privileges on the account."},
-			{Name: "highPrecision", In: InQuery, Type: "boolean", Desc: "With `from`/`to`: sum the transactions themselves by ENTRY time (`created_at`) instead of the counter by business date. Do NOT use it for a balance on a date when transactions may be backdated (`originalDate`)."},
+			{Name: "highPrecision", In: InQuery, Type: "boolean", Desc: "Sums by entry time (`created_at`); leave off for a balance on a date."},
 			fieldFilterParam("id,accountName,currencyName,amount,availableAmount,incomeType,counterType"),
 		},
 	},
@@ -265,15 +265,13 @@ func defaultAccountsLimit(_ context.Context, args map[string]any, _ *apiclient.C
 
 // maxSecondsTimestamp is INT_MAX (2147483647): the largest Unix time in SECONDS
 // that fits 32 bits (2038-01-19). As MILLISECONDS it is 1970-01-25 — never a
-// real business date — so a positive value up to it is taken as seconds. pong
-// applies the same rule to a transaction's originalDate
-// (helpers/accounts/originalDate.js).
+// real business date — so a positive value up to it is taken as seconds.
 const maxSecondsTimestamp = 2147483647
 
 // msTimestamps returns a Resolve hook that converts the named date arguments
 // from Unix seconds to Unix milliseconds when they are given in seconds. pong
-// reads every from/to/originalDate bound as milliseconds; a seconds value is
-// read as January 1970 and the balance / list silently comes back 0 / empty.
+// reads these from/to bounds as milliseconds; a seconds value is read as
+// January 1970 and the balance / list silently comes back 0 / empty.
 // Values already in milliseconds, non-positive values and absent arguments are
 // left untouched — the hook adds nothing.
 func msTimestamps(names ...string) func(context.Context, map[string]any, *apiclient.Client) error {

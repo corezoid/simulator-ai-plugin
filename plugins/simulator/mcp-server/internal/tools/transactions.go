@@ -16,7 +16,7 @@ var transactionOps = []Operation{
 			{Name: "data", In: InBody, Type: "object", Desc: "Optional structured payload."},
 			{Name: "parentRef", In: InBody, Type: "string", Desc: "Reference of a parent transaction."},
 			{Name: "expiration", In: InBody, Type: "number", Desc: "Expiration of a 2-step hold, Unix SECONDS (not ms; default now + 30 days)."},
-			{Name: "originalDate", In: InBody, Type: "number", Desc: "Business date, Unix ms (pong reads a value <= 2147483647 as seconds). Omit = the entry time. Balance-on-a-date reads count the transaction on this date; getTransactions filters by entry time."},
+			{Name: "originalDate", In: InBody, Type: "number", Desc: "Business date, Unix ms. Omit = the entry time."},
 			{Name: "noRetry", In: InQuery, Type: "boolean", Desc: "Disable server-side retry."},
 		},
 	},
@@ -35,8 +35,8 @@ var transactionOps = []Operation{
 	{
 		Name: "getTransactions", Method: "GET", Path: "/transactions/{actorId}",
 		Summary: "List transactions for one account on an actor. " +
-			"WINDOW: without BOTH `from` and `to` the backend lists only the CURRENT calendar month, so older transactions look missing — pass both (Unix MILLISECONDS; seconds are converted) to look further back. " +
-			"The window filters by ENTRY time (`createdAt`), not by business date (`originalDate`), and may span at most 366 days.",
+			"Without BOTH `from` and `to` only the current month is listed; pass both for older ones " +
+			"(Unix ms, seconds are converted; by entry time, not business date; at most 366 days apart).",
 		Resolve: msTimestamps("from", "to"),
 		Params: []Param{
 			{Name: "actorId", In: InPath, Type: "string", Required: true, Desc: "Actor UUID."},
@@ -44,8 +44,8 @@ var transactionOps = []Operation{
 			{Name: "nameId", In: InQuery, Type: "string", Required: true, Desc: "Account name id."},
 			{Name: "accountType", In: InQuery, Type: "string", Enum: accountTypes, Desc: "Account type."},
 			{Name: "incomeType", In: InQuery, Type: "string", Enum: []string{"debit", "credit"}, Desc: "Filter by direction."},
-			{Name: "from", In: InQuery, Type: "number", Desc: "Window start (exclusive), Unix MILLISECONDS by entry time. Needs `to` too, else the current month is used."},
-			{Name: "to", In: InQuery, Type: "number", Desc: "Window end (inclusive), Unix MILLISECONDS by entry time. Needs `from` too, else the current month is used."},
+			{Name: "from", In: InQuery, Type: "number", Desc: "Window start (exclusive), Unix ms."},
+			{Name: "to", In: InQuery, Type: "number", Desc: "Window end (inclusive), Unix ms."},
 			{Name: "limit", In: InQuery, Type: "number", Desc: "Page size."},
 			{Name: "offset", In: InQuery, Type: "number", Desc: "Page offset."},
 			fieldFilterParam("id,amount,createdAt,originalDate,comment,ref,incomeType"),
@@ -119,12 +119,12 @@ var transactionOps = []Operation{
 	{
 		Name: "filterTransfers", Method: "POST", Path: "/transfers/filter/{accId}",
 		Summary: "List/filter transfers in a workspace over a time window, optionally by account, actor, amount, direction or text. " +
-			"`from`/`to` are Unix MILLISECONDS (seconds are converted) and filter by the transfer's ENTRY time; the window may span at most 366 days.",
+			"`from`/`to` are Unix ms (seconds are converted), by entry time, at most 366 days apart.",
 		Resolve: msTimestamps("from", "to"),
 		Params: []Param{
 			{Name: "accId", In: InPath, Type: "string", Required: true, Desc: "Workspace id. Defaults to the configured workspace if omitted."},
-			{Name: "from", In: InBody, Type: "number", Required: true, Desc: "Window start (inclusive), Unix MILLISECONDS by entry time."},
-			{Name: "to", In: InBody, Type: "number", Required: true, Desc: "Window end (exclusive), Unix MILLISECONDS by entry time."},
+			{Name: "from", In: InBody, Type: "number", Required: true, Desc: "Window start (inclusive), Unix ms."},
+			{Name: "to", In: InBody, Type: "number", Required: true, Desc: "Window end (exclusive), Unix ms."},
 			{Name: "accounts", In: InBody, Type: "array", Desc: "Filter by accounts: array of {nameId, currencyId}."},
 			{Name: "actors", In: InBody, Type: "array", Desc: "Filter by actor UUIDs."},
 			{Name: "incomeType", In: InBody, Type: "string", Enum: []string{"credit", "debit"}, Desc: "Direction filter."},
