@@ -316,7 +316,10 @@ createActor(formId=3279, color="#F04438", pictureObject={
   width:  800,                                     // display size on the canvas
   height: 8,
   type:   "napkin"
-}, contextLayerId="<layerId>")
+})                                                 // returns the new actor's id
+manageLayerActors(actorId="<layerId>", items=[    // place it on the layer
+  {action: "create", data: {id: napkinActorId, type: "node", position: {x: 0, y: 400}}}
+])
 ```
 
 - `img` — the image as a data URI (e.g. a thin red PNG to draw a divider line).
