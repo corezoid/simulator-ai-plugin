@@ -84,7 +84,8 @@ is `16.00`. When you write or read an amount, use the actual value; **never** mu
 ### Dates in tool arguments are Unix MILLISECONDS
 
 The date arguments `from`, `to` and `originalDate` are Unix time in **milliseconds**. (A value
-<= 2147483647 is taken as seconds and converted, but send ms.) The exception is `expiration` of
+<= 2147483647 is taken as seconds and converted — by the plugin for `from`/`to`, by pong for
+`originalDate` — but send ms.) The exception is `expiration` of
 a 2-step hold on `createTransaction`: Unix **seconds** (pong defaults it to now + 30 days in
 seconds and rejects anything above 2147483647).
 

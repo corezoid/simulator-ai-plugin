@@ -7,7 +7,6 @@ var transactionOps = []Operation{
 		Name: "createTransaction", Method: "POST", Path: "/transactions/{accountId}",
 		Summary: "Record a transaction on an account. Pass a stable `ref` to make it idempotent (safe to retry). " +
 			"Pass `originalDate` to book it on a business date other than now (e.g. a backdated entry).",
-		Resolve: msTimestamps("originalDate"),
 		Params: []Param{
 			{Name: "accountId", In: InPath, Type: "string", Required: true, Desc: "Target account id."},
 			{Name: "amount", In: InBody, Type: "number", Desc: "Signed amount in the account's currency, as the real value (e.g. 500 means 500 USD). Stored as a decimal — do NOT scale by the currency precision/10^decimals; precision only controls display rounding."},
@@ -17,7 +16,7 @@ var transactionOps = []Operation{
 			{Name: "data", In: InBody, Type: "object", Desc: "Optional structured payload."},
 			{Name: "parentRef", In: InBody, Type: "string", Desc: "Reference of a parent transaction."},
 			{Name: "expiration", In: InBody, Type: "number", Desc: "Expiration of a 2-step hold, Unix SECONDS (not ms; default now + 30 days)."},
-			{Name: "originalDate", In: InBody, Type: "number", Desc: "Business date of the transaction, Unix MILLISECONDS (a value in seconds, <= 2147483647, is converted). Omit (or 0) = the entry time. Balance-on-a-date reads (getAccount/getAccounts with `to`) count the transaction on this date; getTransactions and `highPrecision` sums still use the entry time."},
+			{Name: "originalDate", In: InBody, Type: "number", Desc: "Business date, Unix ms (pong reads a value <= 2147483647 as seconds). Omit = the entry time. Balance-on-a-date reads count the transaction on this date; getTransactions filters by entry time."},
 			{Name: "noRetry", In: InQuery, Type: "boolean", Desc: "Disable server-side retry."},
 		},
 	},

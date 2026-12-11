@@ -5,9 +5,8 @@ import (
 	"testing"
 )
 
-// The backend reads every from/to/originalDate bound as Unix MILLISECONDS; a
-// value in seconds lands in January 1970 and a balance-on-a-date read silently
-// returns 0. These tests assert what is actually sent: seconds become ms, ms
+// pong reads every from/to read bound as Unix MILLISECONDS; a value in seconds
+// lands in January 1970 and a balance-on-a-date read silently returns 0. These tests assert what is actually sent: seconds become ms, ms
 // pass unchanged, and an absent bound stays absent.
 
 const (
@@ -90,7 +89,6 @@ func TestBodyTimestampsSecondsToMillis(t *testing.T) {
 		keys     []string
 		required bool // the bounds are required: skip the "absent" case
 	}{
-		{"createTransaction", map[string]any{"accountId": "acc1", "amount": float64(10)}, []string{"originalDate"}, false},
 		{"filterTransfers", map[string]any{"accId": "WS"}, []string{"from", "to"}, true},
 	}
 	for _, tc := range cases {
@@ -136,5 +134,21 @@ func TestBodyTimestampsSecondsToMillis(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// pong converts a seconds originalDate itself (helpers/accounts/originalDate.js),
+// so createTransaction sends it exactly as given.
+func TestCreateTransactionOriginalDateSentAsGiven(t *testing.T) {
+	for _, v := range []float64{tsSeconds, tsMillis} {
+		c, rec := setup(t)
+		res := call(t, c, opByName(t, "createTransaction"), map[string]any{"accountId": "acc1", "amount": float64(10), "originalDate": v})
+		if res.IsError {
+			t.Fatalf("unexpected error: %+v", res.Content)
+		}
+		body, _ := rec.body.(map[string]any)
+		if body["originalDate"] != v {
+			t.Errorf("originalDate = %v, want %v unchanged", body["originalDate"], v)
+		}
 	}
 }

@@ -41,7 +41,7 @@ var accountOps = []Operation{
 	{
 		Name: "getAccounts", Method: "GET", Path: "/accounts/{actorId}",
 		Summary: "List the accounts on an actor with their balances. " +
-			"DATES: `from`/`to` are Unix MILLISECONDS (a value in seconds, i.e. <= 2147483647, is converted to ms automatically). BALANCE ON A DATE: pass ONLY `to` — the result is the balance as at that moment (for the end of a day pass 23:59:59.999 of that day, in ms, in the user's time zone); it sums the account's transactions by their business date (`originalDate`, which defaults to the entry time) from 2023-01-01 up to `to`. `from` + `to` returns the TURNOVER (net movement) inside that window, NOT a balance. Leave `highPrecision` off for balance-on-a-date questions: it sums by entry time (`created_at`) instead of business date, so a backdated transaction entered after `to` is missed (and one entered before `to` but dated after it is counted). " +
+			"DATES: `from`/`to` are Unix ms (seconds are converted). Balance on a date: pass only `to` (end of day: 23:59:59.999 in the user's time zone). `from` + `to` gives the turnover of that window, not a balance. " +
 			"The returned `amount` is the real balance value as a decimal (e.g. 1600 = 1600 USD); the currency `precision` only controls display rounding — do NOT divide by 10^precision. " +
 			"PAGINATION: the backend's default page is ~30 rows and the response carries NO has-more marker, so accounts created last (usually the ones you are looking for) silently fall off the first page — this tool therefore requests limit=100 (the backend max) when you don't pass `limit` yourself. If an actor may hold more than 100 accounts, page with `offset` until a short page. Note `total:true` counts only fact-type accounts. " +
 			"An account you KNOW exists (createAccount succeeded / \"already exist\") but that never appears in any page means you lack access to its (nameId, currencyId) PAIR — see createAccountPair.",
@@ -179,7 +179,7 @@ var accountOps = []Operation{
 		Name: "getAccount", Method: "GET", Path: "/accounts/single/{accountId}",
 		Resolve: msTimestamps("from", "to"),
 		Summary: "Get one account by its id (balance, settings, optional privileges/turnover). " +
-			"DATES: `from`/`to` are Unix MILLISECONDS (a value in seconds, i.e. <= 2147483647, is converted to ms automatically). BALANCE ON A DATE: pass ONLY `to` — the result is the balance as at that moment (for the end of a day pass 23:59:59.999 of that day, in ms, in the user's time zone); it sums the account's transactions by their business date (`originalDate`, which defaults to the entry time) from 2023-01-01 up to `to`. `from` + `to` returns the TURNOVER (net movement) inside that window, NOT a balance. Leave `highPrecision` off for balance-on-a-date questions: it sums by entry time (`created_at`) instead of business date, so a backdated transaction entered after `to` is missed (and one entered before `to` but dated after it is counted). " +
+			"DATES: `from`/`to` are Unix ms (seconds are converted). Balance on a date: pass only `to` (end of day: 23:59:59.999 in the user's time zone). `from` + `to` gives the turnover of that window, not a balance. " +
 			"The `amount` is the real balance value as a decimal — do NOT scale by the currency precision.",
 		Params: []Param{
 			{Name: "accountId", In: InPath, Type: "string", Required: true, Desc: "Account id."},
