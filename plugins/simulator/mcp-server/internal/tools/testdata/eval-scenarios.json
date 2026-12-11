@@ -679,8 +679,31 @@
     ]
   },
   {
-    "name": "Bulk-grant access to several objects",
-    "prompt": "In one go, give user 4210 view rights on form 42 and on actor 9f3c0000-0000-0000-0000-000000000001.",
+    "name": "Grant access to a form and an actor without notifying",
+    "prompt": "Give user 4210 view rights on form 42 and on actor 9f3c0000-0000-0000-0000-000000000001.",
+    "tools": [
+      "saveAccessRules"
+    ],
+    "argChecks": [
+      {
+        "tool": "saveAccessRules",
+        "mustContain": [
+          "objType",
+          "rules",
+          "privs"
+        ],
+        "mustMatch": [
+          "\"notify\":\\s*false"
+        ],
+        "mustNotContain": [
+          "\"notify\":true"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "Bulk-grant access to several forms",
+    "prompt": "In one call, give user 4210 view rights on forms 42 and 43.",
     "tools": [
       "bulkSaveAccessRules"
     ],
@@ -688,7 +711,7 @@
       {
         "tool": "bulkSaveAccessRules",
         "mustContain": [
-          "objType",
+          "form",
           "rules",
           "privs"
         ]

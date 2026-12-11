@@ -40,12 +40,17 @@ return a **`taskId`**.
     of that stage. On `update` of an actor's own access, resend `reactionOrders` to keep the
     sequence — omitting it clears the stored order. A graph/layer cascade never touches
     `sign`/`ds`/`execute` or their orders on the actors inside.
-- **recursive** (default **true**) — cascade to child objects. Set **false** to apply to this object only.
-  A Graph/Layer cascade skips direct (p2p) chats, so sharing a layer never reaches the 1:1 chats placed on it.
-- **notify** (default **true**) — send access-change notifications. Set **false** to apply quietly.
-
-> `recursive`/`notify` default to true; the tools send an explicit `false` when you set it, so an
-> opt-out is honoured. "Grant but don't cascade to children" ⇒ `recursive=false`.
+- **recursive** — accepted but **ignored** by the access worker: a **Graphs** or **Layers** actor
+  always cascades (section "Share a graph or a layer"); `recursive=false` does not stop it. An
+  actor of a non-system template only gives a new grantee `view` on that template (if they hold
+  no rule there). A Graph/Layer cascade skips direct (p2p) chats.
+- **notify** (default **true**) — acts only when the call **adds** someone to the named object:
+  web/mobile push to the people on it and, on an Events actor that is not a chat, the invitation
+  e-mail. Send `notify=false` unless the user asks to tell people; a meeting invite
+  (`simulator-meetings`) is the exception, it is meant to reach them. `notify` never covers
+  **owners**: every actor whose rules change, whose owner is not you, sends that owner an "Access
+  changed" e-mail (off only in the owner's own settings) and an in-app notice. A save that
+  changes nothing sends nothing.
 
 ## Workspace context
 
@@ -79,8 +84,8 @@ getTreeLayerAccess(objId="<layer / root actor id>")        # the actors on a tre
 ## Grant / change / revoke
 
 ```
-# Give user 4210 view + modify on an actor, but not delete:
-saveAccessRules(objType="actor", objId="<actor UUID>", rules=[
+# Give user 4210 view + modify on an actor, but not delete (quietly):
+saveAccessRules(objType="actor", objId="<actor UUID>", notify=false, rules=[
   { "action": "create", "data": {
       "userId": 4210,
       "privs": { "view": true, "modify": true, "remove": false } } }
@@ -91,8 +96,8 @@ saveAccessRules(objType="account", objId="<account id>", rules=[
   { "action": "delete", "data": { "groupId": 88 } }
 ])
 
-# Apply to this object only (don't cascade) and stay quiet:
-saveAccessRules(objType="actor", objId="<UUID>", recursive=false, notify=false, rules=[ … ])
+# Don't push to the grantees (the owner, if not you, is still e-mailed):
+saveAccessRules(objType="actor", objId="<UUID>", notify=false, rules=[ … ])
 ```
 
 `saveTemplateActorsAccess(objId=<form-template id>, rules=[…])` and
@@ -131,13 +136,17 @@ saveTemplateActorsAccess(objId="12", rules=[
 
 `bulkSaveAccessRules` checks every item as its own call would (a `templateActors` item of a
 system form follows the rules above) and validates all items before saving any: one invalid item
-fails the whole call and nothing is applied.
+fails the whole call and nothing is applied. It has no `notify`: every item is saved with
+notify on, so each actor item that adds someone pushes to the people on it (and an Events actor
+e-mails an invitation), and a Graphs/Layers item cascades. To share actors, call
+`saveAccessRules` once per actor with `notify=false`, and ask first when many people or owners
+would get mail.
 
 ```
-# Many objects at once (≤50), each with its own rules:
+# Many non-actor objects at once (≤50), each with its own rules:
 bulkSaveAccessRules(items=[
   { "objType": "form", "objId": "42", "rules": [ … ] },
-  { "objType": "actor", "objId": "<UUID>", "rules": [ … ] }
+  { "objType": "formTemplate", "objId": "43", "rules": [ … ] }
 ])
 
 # Share a whole account-name category across the workspace (every account named <prefix>_*):
@@ -145,6 +154,57 @@ bulkSaveAccountPairsAccessRules(accId="ws_xxx", items=[
   { "objId": "<account-name id prefix>", "rules": [ … ] }
 ])
 ```
+
+## Share a graph or a layer
+
+A rule on a graph or a layer does not by itself open what is on it. The access worker copies a
+share of a **Graphs** or **Layers** actor in the background:
+
+- Graphs actor → its layers (Layers actors joined to it by a hierarchy edge) → the actors placed
+  on each layer **now**; Layers actor → the actors placed on it now. A reached actor's template
+  gives a new grantee `view`.
+- Not reached: actors placed later; the contents of a layer placed on a layer; accounts; direct
+  chats; any layer or actor you hold no rule on (skipped silently, a layer with all its actors;
+  a workspace owner is not held to this).
+- It **replaces**: on each reached actor the grantee's `view`/`modify`/`remove` become what you
+  grant, capped by what you hold there (the actor's owner keeps all three); `sign`/`ds`/`execute`
+  are not touched. A narrower grant lowers rules given there directly.
+- `recursive` is ignored. The result lists only the named object, predicted before the worker
+  runs, and the task cannot be polled here.
+
+1. **Finish building first**, then share once.
+2. **Pick the id**: the Graphs actor for the whole graph, the layer for one layer. The web UI also
+   gives the layer's parent graph the layer rule with `recursive=false`; that still cascades, so
+   the person gets that rule on every layer and actor of the graph. Don't copy it: if the person
+   must open the graph itself, say so and ask.
+3. **Count other owners' objects first.** In an actor-bound session the layer and access reads are
+   pinned to the bound actor, so you cannot count: say so and ask.
+   - The shared actor: `getActor(actorId, filter="id,title,owner")`.
+   - Layers of a graph: `getRelatedActors(type="linked", actorId=<graph id>,
+     filter="id,title,formTitle,owner", limit=200)`, paged by `offset`; keep the rows whose
+     `formTitle` is `Layers`. It lists only layers you may view (a workspace owner's share
+     reaches the others too).
+   - Placed actors: `getLayerActorsPaginated(actorId=<layer id>, type="nodes",
+     filter="id,title,owner,privs", limit=50)` until an empty page (`getAllLayerPlacements` has no
+     owner); a node with `privs.view` false is one the cascade skips. Stop after 10 pages (500
+     nodes) over all layers, or before reading when `layerStats` already puts the total above
+     that: tell the user the total and that each actor owned by someone else e-mails its owner.
+   - An object is yours only when `owner.id` equals a userId you know for certain is the user's;
+     with an API key, or in doubt, count every owner as someone else (nicks are not unique).
+   - **Ask first whenever any object belongs to someone else, or you could not count.**
+4. **One call**: `saveAccessRules(objType="actor", objId, notify=false, rules=[…])`. Owners are
+   e-mailed either way.
+5. **Verify** after a short wait: `getAccessRules` on a few placed actors (first, last, one per
+   other owner). Report what is not covered.
+6. **Actors added later**: share each one directly, counting and asking as in step 3. Sharing the
+   graph or layer again rewrites `view`/`modify`/`remove` on every placed actor you hold a rule
+   on: it gives back removed rules, lowers raised ones and e-mails those owners; say so and ask
+   first. Placing an actor of a default template on a layer gives everyone else with a rule on
+   that layer `view` on it (view only, replacing their rule there), e-mailing its owner if not you.
+7. **Approvers, signers, executors**: grant `sign`/`ds`/`execute` on each actor itself.
+8. **Revoking cascades too**: `action:"delete"` on a graph or a layer removes the grantee's rule
+   from every reached actor, direct rules included (an owner keeps theirs; a rule with
+   `sign`/`ds`/`execute` keeps those, with `view`). Say what it removes and ask first.
 
 ---
 
@@ -182,7 +242,8 @@ requestAccess(objType="actor", objId="<actor UUID>", modify=true)   # request vi
 - Identify the grantee by **exactly one** of `userId` / `saId` / `groupId`.
 - `privs.view/modify/remove` are required; `sign`/`ds`/`execute` optional. Setting any privilege implies `view`.
 - `reactionOrders` is optional — a single executor needs only `execute:true`.
-- `recursive=false` ⇒ this object only; `notify=false` ⇒ no notifications (both honoured).
+- `notify=false` stops only the grantees' push and invitation e-mail, not the owner's
+  "Access changed" e-mail; `recursive` is ignored.
 - **Blocked by access?** Use `requestAccess(objType, objId)` — it asks the owner (doesn't grant); approval is needed before retrying. It's the one access tool callable without `view`.
 - Use `action:"delete"` (grantee id only) to revoke; `create`/`update` to grant or change.
 - **A direct (p2p) chat keeps its two people.** A share that adds a third person or a group, or takes the peer out, is refused (400); do not retry. To add people, create a group chat — see `simulator-chat`.

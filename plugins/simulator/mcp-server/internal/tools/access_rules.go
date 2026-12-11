@@ -43,15 +43,17 @@ var accessRuleOps = []Operation{
 		Name: "saveAccessRules", Method: "POST", Path: "/access_rules/{objType}/{objId}",
 		Summary: "Grant, change or revoke access on an object (actor, form, account, template). " +
 			"Applied asynchronously — returns a taskId. Use action=create/update/delete per grantee. " +
-			"objType=templateActors is the same call as saveTemplateActorsAccess, so a system form's rules apply.",
+			"objType=templateActors is the same call as saveTemplateActorsAccess, so a system form's rules apply. " +
+			"A Graphs or Layers actor cascades to its contents and each changed actor e-mails its owner whatever " +
+			"notify says: follow skill simulator-access first.",
 		Params: []Param{
 			{Name: "objType", In: InPath, Type: "string", Required: true, Enum: accessObjTypes, Desc: "Object kind."},
 			{Name: "objId", In: InPath, Type: "string", Required: true, Desc: "Object id (actor UUID, or numeric form/account id as a string)."},
 			{Name: "rules", In: InBodyRoot, Type: "array", Required: true, Desc: ruleDesc},
-			{Name: "recursive", In: InQuery, Type: "boolean", KeepFalse: true, Desc: "Cascade the change to child objects (default true). Set false to apply only to this object."},
-			{Name: "notify", In: InQuery, Type: "boolean", KeepFalse: true, Desc: "Send access-change email/notifications (default true). Set false to grant/revoke quietly."},
+			{Name: "recursive", In: InQuery, Type: "boolean", KeepFalse: true, Desc: "Accepted but ignored by the access worker: false does not stop the cascade of a Graphs or Layers actor."},
+			{Name: "notify", In: InQuery, Type: "boolean", KeepFalse: true, Desc: "Default true; acts only when the call adds someone: push to the people on the object and, on an Events actor that is not a chat, the invitation e-mail. Owners' \"Access changed\" e-mails are sent anyway. Send false unless the user asks to tell people or this is a meeting invite."},
 			{Name: "filterIncorrect", In: InQuery, Type: "boolean", Desc: "Silently skip grantees not in the workspace instead of erroring."},
-			{Name: "edgeTypeId", In: InQuery, Type: "number", Desc: "Optional edge type id used when sharing along a relation."},
+			{Name: "edgeTypeId", In: InQuery, Type: "number", Desc: "Accepted but not used by the access worker."},
 		},
 	},
 	{
@@ -77,7 +79,7 @@ var accessRuleOps = []Operation{
 		Params: []Param{
 			{Name: "objId", In: InPath, Type: "string", Required: true, Desc: "Form-template id."},
 			{Name: "rules", In: InBodyRoot, Type: "array", Required: true, Desc: ruleDesc},
-			{Name: "edgeTypeId", In: InQuery, Type: "number", Desc: "Optional edge type id used when sharing along a relation."},
+			{Name: "edgeTypeId", In: InQuery, Type: "number", Desc: "Accepted but not used by the access worker."},
 			{Name: "notify", In: InQuery, Type: "boolean", KeepFalse: true, Desc: "Send access-change notifications (default true). Set false to apply quietly."},
 			{Name: "filterIncorrect", In: InQuery, Type: "boolean", Desc: "Silently skip grantees not in the workspace instead of erroring."},
 		},
@@ -98,7 +100,7 @@ var accessRuleOps = []Operation{
 		Params: []Param{
 			{Name: "objId", In: InPath, Type: "string", Required: true, Desc: "Tree layer / root actor id."},
 			{Name: "rules", In: InBodyRoot, Type: "array", Required: true, Desc: ruleDesc},
-			{Name: "edgeTypeId", In: InQuery, Type: "number", Desc: "Optional edge type id used when sharing along a relation."},
+			{Name: "edgeTypeId", In: InQuery, Type: "number", Desc: "Accepted but not used by the access worker."},
 			{Name: "notify", In: InQuery, Type: "boolean", KeepFalse: true, Desc: "Send access-change notifications (default true). Set false to apply quietly."},
 			{Name: "filterIncorrect", In: InQuery, Type: "boolean", Desc: "Silently skip grantees not in the workspace instead of erroring."},
 		},
@@ -108,10 +110,11 @@ var accessRuleOps = []Operation{
 		Summary: "Apply access-rule changes to many objects in one call (up to 50). " +
 			"Each item targets one object by (objType, objId) and carries its own rules, checked like its single-object " +
 			"call (templateActors items of a system form follow saveTemplateActorsAccess). Every item is validated " +
-			"before the first one is saved: one invalid item fails the whole call and nothing is applied.",
+			"before the first one is saved: one invalid item fails the whole call and nothing is applied. " +
+			"It has no notify, so an actor item that adds someone notifies them: share actors with saveAccessRules (skill simulator-access).",
 		Params: []Param{
 			{Name: "items", In: InBodyRoot, Type: "array", Required: true, Desc: "Array (max 50) of " +
-				"{objId, objType (one of: " + strings.Join(accessObjTypes, ", ") + "), recursive?:boolean, " +
+				"{objId, objType (one of: " + strings.Join(accessObjTypes, ", ") + "), recursive?:boolean (ignored by the access worker), " +
 				"rules:[" + ruleDesc + "]}."},
 		},
 	},
@@ -123,7 +126,7 @@ var accessRuleOps = []Operation{
 			{Name: "accId", In: InPath, Type: "string", Required: true, Desc: "Workspace id. Defaults to the configured workspace if omitted."},
 			{Name: "items", In: InBodyRoot, Type: "array", Required: true, Desc: "Array (max 50) of " +
 				"{objId (account-name id prefix — matches all accounts named `<objId>_*`), " +
-				"recursive?:boolean, rules:[" + ruleDesc + "]}."},
+				"recursive?:boolean (ignored by the access worker), rules:[" + ruleDesc + "]}."},
 		},
 	},
 	{
