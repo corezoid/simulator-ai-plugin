@@ -30,7 +30,7 @@ Link types define the nature of relationships between actors. Each link type has
 | name | Text | Name of the link type |
 | user_id | Integer | ID of the user who created the link type |
 | is_system | Boolean | Whether this is a system-defined link type |
-| is_tree | Boolean | Whether the link represents a hierarchical relationship |
+| is_tree | Boolean | Marks tree types (`calculatedTree`, reactions), which refuse a second parent; `hierarchy` is not one |
 | created_at | Integer | Unix timestamp of creation time |
 
 ## System Link Types

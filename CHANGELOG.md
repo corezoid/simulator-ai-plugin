@@ -8,6 +8,10 @@
   labels and form titles, `autoFocus`, keyboard focus of `modal` sections, and the single
   `submitOnChange` request a `radio` sends after arrow keys; which button types show a spinner and
   that a page sends one `/send` at a time.
+- A graph is nodes and the links between them on a layer: the workspace MCP servers send this as
+  `instructions` in `initialize`, and the `simulator-graph` skill says to create and place the links
+  the user states or the content makes plain, to place an actor field's link instead of creating
+  another, and to ask when unclear; `simulator` and `simulator-actors` point there.
 
 ### Fixed
 - `pushSmartForm` rejected page configs that use components and keys added to the renderer since

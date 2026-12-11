@@ -161,7 +161,7 @@ func New(opts Options) (*server.MCPServer, Info, error) {
 	// tool can offer the one-time telemetry-email opt-in (see
 	// telemetry.AskForEmailOnce); it's a capability declaration only and has no
 	// effect unless a handler actually calls RequestElicitation.
-	s := server.NewMCPServer(name, version, server.WithToolFilter(tools.ActorToolFilter), server.WithElicitation())
+	s := server.NewMCPServer(name, version, server.WithToolFilter(tools.ActorToolFilter), server.WithElicitation(), server.WithInstructions(Instructions), server.WithHooks(instructionHooks()))
 	// Instrument every registered tool — curated ops, auth helpers, and engine
 	// tools alike — with anonymous call telemetry. A no-op until the caller
 	// (cmd/server's main, typically) calls telemetry.Init; embedders that never
