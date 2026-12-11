@@ -79,8 +79,8 @@ Do not call workspace-scoped tools until `accId` is known (it then defaults for 
 `amount: 500` on a USD account means **500 USD**. A currency's `precision` (a.k.a. decimals) is
 **display only**: `precision: 2` renders `1600` as `1600.00` — it does **not** mean stored `1600`
 is `16.00`. When you write or read an amount, use the actual value; **never** multiply/divide by
-`10^precision`. (`highPrecision=true` on an account period read sums the transactions by entry time instead
-of the counters — see "Balance on a date".)
+`10^precision`. (`highPrecision=true` on an account period read sums the transactions by entry
+time instead of the counters — see "Balance on a date".)
 
 ### Dates in tool arguments are Unix MILLISECONDS
 
