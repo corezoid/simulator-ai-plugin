@@ -57,7 +57,8 @@ createActor(
          "endDate":   <endUnixSec>,      # required
          "moderator": <hostUserId> })    # optional
 
-# 3 — invite participants (access-rule members, by userId — creator is owner)
+# 3 — invite participants (access-rule members, by userId — creator is owner); keep notify on
+#     (the default): an invite is meant to reach people
 saveAccessRules(objType="actor", objId="<meetingId>", rules=[
   { "action":"create", "data":{ "userId": <inviteeId>, "privs":{ "view":true } } } ])
 ```
@@ -148,7 +149,9 @@ update the meeting actor.
 - **Invitees are access rules, not data** — `saveAccessRules` with `userId`; don't store them in `data`.
 - **Resolve every `userId` first** (`searchUsers`) — moderator and invitees must be real members.
 - `startDate`/`endDate` are **required**, **plain unix seconds**.
-- **Confirm before inviting** on the user's behalf — `saveAccessRules` notifies people.
+- **Confirm the list before inviting**, with how many people get the e-mail (a group mails
+  each member). Invites keep `notify` on; other access changes send `notify=false`
+  (`simulator-access`).
 - Recurrence: `freq` required; the meeting's duration must fit one `interval`.
 
 ## Relationship to the other skills

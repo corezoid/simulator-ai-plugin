@@ -10,6 +10,10 @@
   that a page sends one `/send` at a time.
 
 ### Fixed
+- `saveAccessRules`/`bulkSaveAccessRules` texts follow pong and the access worker: `recursive` is ignored (a
+  Graphs or Layers actor always cascades), `notify` tells only added grantees, each changed actor's owner gets
+  an "Access changed" e-mail anyway, and bulk always notifies. Skills send `notify=false` (meeting invites
+  excepted); `simulator-access` gains a procedure to share a graph or a layer (count owners, ask first).
 - `pushSmartForm` rejected page configs that use components and keys added to the renderer since
   June (`extra.ignoreFormValidity` on a button, the `progressBar` class, the `extra` keys of the
   `graph`/`reactions` widgets, `table.extra.showScrollToTop`): the bundled CDU swagger is refreshed

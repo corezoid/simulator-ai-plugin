@@ -679,18 +679,24 @@
     ]
   },
   {
-    "name": "Bulk-grant access to several objects",
+    "name": "Grant access to a form and an actor without notifying",
     "prompt": "In one go, give user 4210 view rights on form 42 and on actor 9f3c0000-0000-0000-0000-000000000001.",
     "tools": [
-      "bulkSaveAccessRules"
+      "saveAccessRules"
     ],
     "argChecks": [
       {
-        "tool": "bulkSaveAccessRules",
+        "tool": "saveAccessRules",
         "mustContain": [
           "objType",
           "rules",
           "privs"
+        ],
+        "mustMatch": [
+          "\"notify\":\\s*false"
+        ],
+        "mustNotContain": [
+          "\"notify\":true"
         ]
       }
     ]
