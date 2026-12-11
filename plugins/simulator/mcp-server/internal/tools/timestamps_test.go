@@ -21,6 +21,10 @@ func TestQueryTimestampsSecondsToMillis(t *testing.T) {
 		"getAccount":      {"accountId": "acc1"},
 		"getAccounts":     {"actorId": actor},
 		"getTransactions": {"actorId": actor, "currencyId": float64(1), "nameId": "n1"},
+		"getCounters": {"accId": "WS", "items": []any{map[string]any{
+			"formId": float64(1), "actorRef": "r1", "accountName": "Mileage", "currency": "km",
+			"incomeType": "debit", "type": "counter",
+		}}},
 	}
 	for name, req := range base {
 		t.Run(name, func(t *testing.T) {
