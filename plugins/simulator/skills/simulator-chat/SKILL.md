@@ -132,7 +132,7 @@ self access-rule):
 
 ```
 saveAccessRules(
-  objType="actor", objId="<newChatId>",
+  objType="actor", objId="<newChatId>", notify=false,
   rules=[{ "action":"create",
            "data":{ "userId": <N_userId>,
                     "privs":{ "view":true, "modify":true, "remove":true } } }])
@@ -155,8 +155,8 @@ conversation back: `getReactions(actorId="<chatId>", view="flat", orderValue="AS
 ## Variations
 
 - **Group chat.** Create with `data.chatType="group"` and **no `ref`** (the UI gives
-  group chats no dedup), then one `saveAccessRules` on the chat naming every participant
-  `userId` in `rules`. To find a group's members later, filter by them:
+  group chats no dedup), then one `saveAccessRules(..., notify=false)` on the chat naming
+  every participant `userId` in `rules`. To find a group's members later, filter by them:
   `filterActors(members="11:view,22:view,33:view", q="chatType=group")`.
 - **Reply in a thread.** Pass `parentId=<reactionId>` to `createReaction` (see
   `simulator-reactions`).

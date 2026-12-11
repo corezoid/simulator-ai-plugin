@@ -84,8 +84,8 @@ getTreeLayerAccess(objId="<layer / root actor id>")        # the actors on a tre
 ## Grant / change / revoke
 
 ```
-# Give user 4210 view + modify on an actor, but not delete:
-saveAccessRules(objType="actor", objId="<actor UUID>", rules=[
+# Give user 4210 view + modify on an actor, but not delete (quietly):
+saveAccessRules(objType="actor", objId="<actor UUID>", notify=false, rules=[
   { "action": "create", "data": {
       "userId": 4210,
       "privs": { "view": true, "modify": true, "remove": false } } }

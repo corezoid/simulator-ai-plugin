@@ -114,7 +114,7 @@ var accessRuleOps = []Operation{
 			"It has no notify, so an actor item that adds someone notifies them: share actors with saveAccessRules (skill simulator-access).",
 		Params: []Param{
 			{Name: "items", In: InBodyRoot, Type: "array", Required: true, Desc: "Array (max 50) of " +
-				"{objId, objType (one of: " + strings.Join(accessObjTypes, ", ") + "), recursive?:boolean, " +
+				"{objId, objType (one of: " + strings.Join(accessObjTypes, ", ") + "), recursive?:boolean (ignored by the access worker), " +
 				"rules:[" + ruleDesc + "]}."},
 		},
 	},
@@ -126,7 +126,7 @@ var accessRuleOps = []Operation{
 			{Name: "accId", In: InPath, Type: "string", Required: true, Desc: "Workspace id. Defaults to the configured workspace if omitted."},
 			{Name: "items", In: InBodyRoot, Type: "array", Required: true, Desc: "Array (max 50) of " +
 				"{objId (account-name id prefix — matches all accounts named `<objId>_*`), " +
-				"recursive?:boolean, rules:[" + ruleDesc + "]}."},
+				"recursive?:boolean (ignored by the access worker), rules:[" + ruleDesc + "]}."},
 		},
 	},
 	{
