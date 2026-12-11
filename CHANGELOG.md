@@ -10,6 +10,10 @@
   that a page sends one `/send` at a time.
 
 ### Fixed
+- `getLayerActorsPaginated` and the graph skill told the model to stop at a short page. The server
+  applies the limit before it drops placements whose actor or edge no longer exists, so a short
+  page can come before the end. The guidance now matches what the engine tools already do: step
+  `offset` by `limit` and stop at an empty page.
 - `pushSmartForm` rejected page configs that use components and keys added to the renderer since
   June (`extra.ignoreFormValidity` on a button, the `progressBar` class, the `extra` keys of the
   `graph`/`reactions` widgets, `table.extra.showScrollToTop`): the bundled CDU swagger is refreshed
