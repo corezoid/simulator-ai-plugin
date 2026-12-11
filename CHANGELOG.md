@@ -8,15 +8,13 @@
   labels and form titles, `autoFocus`, keyboard focus of `modal` sections, and the single
   `submitOnChange` request a `radio` sends after arrow keys; which button types show a spinner and
   that a page sends one `/send` at a time.
+- `getTransactions` takes `from`/`to`, and `createTransaction` takes `originalDate` (business date).
 
 ### Fixed
-- Balance on a date came back 0: `getAccount`/`getAccounts` passed `from`/`to` to the backend as
-  given, and a value in seconds was read as January 1970. Those tools, `getTransactions` and
-  `filterTransfers` now convert a seconds value (<= 2147483647) to milliseconds (pong already does
-  this for `originalDate`). `getTransactions` exposes `from`/`to` (without both the backend
-  lists only the current month) and `createTransaction` exposes `originalDate` (business date).
-  Descriptions and the `simulator-finance` skill say what `to` alone, `from`+`to` and
-  `highPrecision` return.
+- Balance on a date came back 0: `getAccount`/`getAccounts` sent `from`/`to` as given, and pong
+  read a value in seconds as January 1970. These tools, `getCounters`, `getTransactions` and
+  `filterTransfers` now convert a seconds value (<= 2147483647) to milliseconds. The
+  `simulator-finance` skill says what `to` alone, `from`+`to` and `highPrecision` return.
 - `pushSmartForm` rejected page configs that use components and keys added to the renderer since
   June (`extra.ignoreFormValidity` on a button, the `progressBar` class, the `extra` keys of the
   `graph`/`reactions` widgets, `table.extra.showScrollToTop`): the bundled CDU swagger is refreshed
