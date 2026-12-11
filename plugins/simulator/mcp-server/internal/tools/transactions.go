@@ -16,7 +16,7 @@ var transactionOps = []Operation{
 			{Name: "commission", In: InBody, Type: "number", Desc: "Optional commission amount."},
 			{Name: "data", In: InBody, Type: "object", Desc: "Optional structured payload."},
 			{Name: "parentRef", In: InBody, Type: "string", Desc: "Reference of a parent transaction."},
-			{Name: "expiration", In: InBody, Type: "number", Desc: "Expiration timestamp for a 2-step hold."},
+			{Name: "expiration", In: InBody, Type: "number", Desc: "Expiration of a 2-step hold, Unix SECONDS (not ms; default now + 30 days)."},
 			{Name: "originalDate", In: InBody, Type: "number", Desc: "Business date of the transaction, Unix MILLISECONDS (a value in seconds, <= 2147483647, is converted). Omit (or 0) = the entry time. Balance-on-a-date reads (getAccount/getAccounts with `to`) count the transaction on this date; getTransactions and `highPrecision` sums still use the entry time."},
 			{Name: "noRetry", In: InQuery, Type: "boolean", Desc: "Disable server-side retry."},
 		},

@@ -83,8 +83,10 @@ is `16.00`. When you write or read an amount, use the actual value; **never** mu
 
 ### Dates in tool arguments are Unix MILLISECONDS
 
-Every date argument (`from`, `to`, `originalDate`, …) is Unix time in **milliseconds** unless a
-tool says seconds. (The server converts a value <= 2147483647 from seconds, but send ms.)
+The date arguments `from`, `to` and `originalDate` are Unix time in **milliseconds**. (A value
+<= 2147483647 is taken as seconds and converted, but send ms.) The exception is `expiration` of
+a 2-step hold on `createTransaction`: Unix **seconds** (pong defaults it to now + 30 days in
+seconds and rejects anything above 2147483647).
 
 ### What types an account: `accountType` + `counterType` (NOT asset/liability)
 
@@ -483,7 +485,7 @@ createTransaction(accountId="<account id>", amount=120, comment="March invoice",
 
 # 2-step hold → finalize. Step 1 authorizes; pass a `ref` so you can finalize by it.
 createTransaction(accountId="<account id>", amount=500, comment="Pending maintenance",
-                  ref="maint-hold-1", expiration=1735689600)   # creates an 'authorized' hold
+                  ref="maint-hold-1", expiration=1735689600)   # an 'authorized' hold; expiration in SECONDS
 finalizeTransaction(accountId="<account id>", type="completed", ref="maint-hold-1")  # or type="canceled"
 
 # Atomic multi-leg (all-or-nothing) — e.g. double-entry depreciation
