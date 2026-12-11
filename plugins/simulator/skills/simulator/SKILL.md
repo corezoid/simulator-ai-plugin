@@ -138,6 +138,9 @@ These apply to **every** answer you produce, regardless of which sub-skill is ac
 - **Filters.** Apply exactly the conditions the user asked for. Do not drop items because of
   their status (draft, archived, rejected, …) or any other condition the user did not set. If
   you think such a condition matters, answer for the full set and point it out.
+- **Past values.** No tool here reads an actor's change history. A value on a past date, or
+  "before the last change", is unknown: say so and give the current value; never say it did not
+  change. (Account balances on a date are readable: `getAccount` with `to`.)
 
 ---
 
