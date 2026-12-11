@@ -64,6 +64,43 @@ func resolveHierarchyForLinks(ctx context.Context, args map[string]any, c *apicl
 	return nil
 }
 
+// requireEdgeLaIDs refuses a manageLayerActors call that places an edge without
+// both laIdSource and laIdTarget. pong stores such a placement as is (both are
+// optional in its schema) instead of rejecting it, while the editor always places
+// edges with both. Nodes, deletes and complete edge items pass unchanged.
+func requireEdgeLaIDs(_ context.Context, args map[string]any, _ *apiclient.Client) error {
+	items, ok := args["items"].([]any)
+	if !ok {
+		return nil
+	}
+	for i, it := range items {
+		m, _ := it.(map[string]any)
+		data, _ := m["data"].(map[string]any)
+		if m["action"] != "create" || data == nil || data["type"] != "edge" {
+			continue
+		}
+		if !hasLaID(data["laIdSource"]) || !hasLaID(data["laIdTarget"]) {
+			return fmt.Errorf("items[%d]: an edge placement needs both laIdSource and laIdTarget — the laIds "+
+				"of its source and target nodes on this layer. Take them from data.nodesMap of the call that "+
+				"placed the nodes, or from getAllLayerPlacements", i)
+		}
+	}
+	return nil
+}
+
+// hasLaID reports whether v is a usable laId: a positive number or a non-empty,
+// non-zero string (pong's schema types it as a string; callers send either).
+func hasLaID(v any) bool {
+	switch t := v.(type) {
+	case float64:
+		return t > 0
+	case string:
+		return t != "" && t != "0"
+	default:
+		return false
+	}
+}
+
 // hierarchyEdgeTypeID resolves the active workspace's hierarchy edge type id by
 // name (edge type ids are workspace-scoped).
 func hierarchyEdgeTypeID(ctx context.Context, c *apiclient.Client) (int, error) {
@@ -210,7 +247,8 @@ var graphOps = []Operation{
 	},
 	{
 		Name: "manageLayerActors", Method: "POST", Path: "/graph_layers/actors/{actorId}",
-		Summary: "Place or remove nodes/edges on a layer. Pass an array of {action: create|delete, data: {id, type: node|edge, position?}} items. An edge placement may also carry a line style — see `items`. A NODE placement can render the actor's `description` as a borderless text label instead of a node circle via `data.layerSettings:{isTextNode:true, textNodeScale:1.5, textWidth:300, textHeight:50}` — size the box to the text (≈16·scale px/char) or it wraps and breaks; see the simulator-graph skill.",
+		Summary: "Place or remove nodes/edges on a layer. Pass an array of {action: create|delete, data: {id, type: node|edge, position?}} items. An edge create needs both laIdSource and laIdTarget (its nodes' laIds on this layer). An edge placement may also carry a line style — see `items`. A NODE placement can render the actor's `description` as a borderless text label instead of a node circle via `data.layerSettings:{isTextNode:true, textNodeScale:1.5, textWidth:300, textHeight:50}` — size the box to the text (≈16·scale px/char) or it wraps and breaks; see the simulator-graph skill.",
+		Resolve: requireEdgeLaIDs,
 		Params: []Param{
 			{Name: "actorId", In: InPath, Type: "string", Required: true, Desc: "Layer actor UUID."},
 			{Name: "items", In: InBodyRoot, Type: "array", Required: true, Desc: "Array of {action, data:{id, type, position?, laIdSource?, laIdTarget?}} actions. " +
