@@ -10,6 +10,10 @@
   that a page sends one `/send` at a time.
 
 ### Fixed
+- `pushGraphFile` places new edges with the node laIds from the placement response instead of a
+  re-read that can miss new nodes, lists every edge it linked but could not draw in `warnings`
+  (`edges.notPlaced`), and refuses a file with an unknown top-level key (`links:`) or, over a
+  layer that has edges, no `edges:` key, instead of reading it as "no edges" and deleting them.
 - `pushSmartForm` rejected page configs that use components and keys added to the renderer since
   June (`extra.ignoreFormValidity` on a button, the `progressBar` class, the `extra` keys of the
   `graph`/`reactions` widgets, `table.extra.showScrollToTop`): the bundled CDU swagger is refreshed

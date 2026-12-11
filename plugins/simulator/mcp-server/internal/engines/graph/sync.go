@@ -20,6 +20,41 @@ type GraphFile struct {
 	LayerID string       `yaml:"layerId"`
 	Actors  []GraphActor `yaml:"actors"`
 	Edges   []GraphEdge  `yaml:"edges"`
+
+	// noEdgesKey is set by parseGraphFile when the file has no `edges:` key at
+	// all. A full sync then must not read the file as "the layer has no edges".
+	noEdgesKey bool
+}
+
+// parseGraphFile parses a graph YAML file and refuses top-level keys the format
+// does not define: a misspelled edge list (`links:`) would otherwise be dropped
+// silently and read as "no edges".
+func parseGraphFile(raw []byte) (GraphFile, error) {
+	var graph GraphFile
+	if err := yaml.Unmarshal(raw, &graph); err != nil {
+		return graph, err
+	}
+	var doc yaml.Node
+	if err := yaml.Unmarshal(raw, &doc); err != nil || len(doc.Content) == 0 || doc.Content[0].Kind != yaml.MappingNode {
+		return graph, nil //nolint:nilerr // not a mapping at the top: the typed parse above already accepted it
+	}
+	graph.noEdgesKey = true
+	var unknown []string
+	top := doc.Content[0].Content // key, value, key, value, …
+	for i := 0; i+1 < len(top); i += 2 {
+		switch top[i].Value {
+		case "layerId", "actors":
+		case "edges":
+			graph.noEdgesKey = false
+		default:
+			unknown = append(unknown, top[i].Value)
+		}
+	}
+	if len(unknown) > 0 {
+		return graph, fmt.Errorf("unknown top-level key(s) %s: a graph file has only `layerId`, `actors` and `edges` "+
+			"(if one of them is the edge list, rename it to `edges:`)", strings.Join(unknown, ", "))
+	}
+	return graph, nil
 }
 
 type GraphActor struct {
@@ -185,8 +220,8 @@ func handlePushGraphFile(ctx context.Context, req mcp.CallToolRequest) (*mcp.Cal
 		return mcp.NewToolResultError(fmt.Sprintf("[Error] cannot read file %s: %v", filePath, err)), nil
 	}
 
-	var graph GraphFile
-	if parseErr := yaml.Unmarshal(rawData, &graph); parseErr != nil {
+	graph, parseErr := parseGraphFile(rawData)
+	if parseErr != nil {
 		return mcp.NewToolResultError(fmt.Sprintf("[Error] cannot parse YAML %s: %v", filePath, parseErr)), nil
 	}
 
@@ -213,8 +248,9 @@ func handlePushGraphFile(ctx context.Context, req mcp.CallToolRequest) (*mcp.Cal
 			"recreated": result.ActorsRecreated,
 		},
 		"edges": map[string]int{
-			"created": result.EdgesCreated,
-			"deleted": result.EdgesDeleted,
+			"created":   result.EdgesCreated,
+			"deleted":   result.EdgesDeleted,
+			"notPlaced": result.EdgesNotPlaced,
 		},
 		"fileUpdated": true,
 	}
