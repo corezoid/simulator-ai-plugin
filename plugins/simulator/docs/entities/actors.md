@@ -170,9 +170,10 @@ Actors are stored in the `actors` table with the following structure:
   "links": [
     {
       "id": "link_789012",
-      "target_id": "actor_345678",
-      "type_id": 1,
-      "type_name": "Process Flow"
+      "source": "actor_123456",
+      "target": "actor_345678",
+      "edgeTypeId": 1,
+      "name": "Process Flow"
     }
   ],
   "accounts": [
