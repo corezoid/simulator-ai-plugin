@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.18.0]
+
+### Changed
+- document the pong-server rename rule (CE-16369) (#191)
+- bump Go to 1.27.5 (#195)
+- document the direct-chat two-person rule enforced on actor update and share (CE-16382) (#187)
+
 ## [2.17.0]
 
 ### Changed
