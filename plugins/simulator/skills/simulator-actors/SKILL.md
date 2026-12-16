@@ -324,5 +324,6 @@ createAccount(actorId="<new UUID>", nameId="<aname>", currencyId=1, accountType=
 - Dynamic-`select` values reference real ids; resolve them, don't guess.
 - `createActor` accepts `formName` (resolved in the active workspace) when you don't have the id.
 - `updateActor` is partial; `deleteActor` is irreversible — confirm first.
+- A direct (p2p) chat keeps its type and its two people: `updateActor` that changes `data.chatType` away from `p2p` (or makes an actor with more than two people a p2p chat) gets **403** (see `simulator-chat`).
 - For wiring actors into a graph (links/layers/flowcharts) use `simulator-graph`.
 - `getCorezoidProcesses(actorId)` lists the Corezoid processes shared to an actor via its access API keys — i.e. the functions/processes that actor can call.

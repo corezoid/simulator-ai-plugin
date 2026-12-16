@@ -12,6 +12,12 @@
         "name": "Authorization",
         "in": "header",
         "description": "Authorization header token, sample: \"Bearer #TOKEN#\""
+      },
+      "LiveKitWebhook": {
+        "type": "apiKey",
+        "name": "Authorization",
+        "in": "header",
+        "description": "LiveKit-signed JWT containing the request body checksum"
       }
     },
     "schemas": {}
@@ -608,7 +614,23 @@
         "tags": [
           "Download"
         ],
+        "description": "Serves a stored file. `origin` requests an attachment. `preview` requests inline display if the type permits it and UFS permits inline display. Active content is an attachment and normally inline SVG is sandboxed. Content-Disposition uses the stored name or the supplied `name` (maximum 255 UTF-8 bytes).",
         "parameters": [
+          {
+            "schema": {
+              "origin": {
+                "description": "Any non-empty value: serve as an attachment."
+              },
+              "preview": {
+                "description": "Any non-empty value: serve inline when allowed by the file type and the storage service."
+              },
+              "name": {
+                "description": "With `origin` or `preview`: the name to save as. It is cleaned (path separators become `_`, control and format characters, double quotes and trailing dots are dropped, at most 255 UTF-8 bytes), and the stored extension is kept: on a stored `a.png`, `x.zip` gives `x.zip.png`, `x.PNG` gives `x.png`. An unusable name keeps the stored one. Ignored without `origin` or `preview`."
+              }
+            },
+            "in": "query",
+            "name": "properties"
+          },
           {
             "schema": {
               "type": "string"
@@ -630,6 +652,7 @@
         "tags": [
           "Download"
         ],
+        "description": "Fetch a permitted URL with an attachments.readonly API key.",
         "parameters": [
           {
             "schema": {
@@ -643,7 +666,93 @@
         ],
         "responses": {
           "200": {
-            "description": "Default Response"
+            "description": "Proxied response body with the validated upstream content type.",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "statusCode": {
+                      "type": "integer"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "errorCode": {
+                      "description": "URL not allowed or upstream fetch failed.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "statusCode",
+                    "message"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "statusCode": {
+                      "type": "integer"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "errorCode": {
+                      "description": "Missing or invalid Bearer API key, unsupported authentication type, or missing attachments.readonly scope.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "statusCode",
+                    "message"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "statusCode": {
+                      "type": "integer"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "errorCode": {
+                      "description": "Blocked API user, unavailable API workspace, or the download proxy is disabled.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "statusCode",
+                    "message"
+                  ]
+                }
+              }
+            }
           }
         }
       }
@@ -966,7 +1075,8 @@
                 "type": "object",
                 "properties": {
                   "title": {
-                    "type": "string"
+                    "type": "string",
+                    "description": "New file name. It is trimmed and keeps the extension of the current name, added only when the name does not already end with it: `report` and `report.pdf` both give `report.pdf` for a PDF. HTTP 400 with the reason when nothing visible is left before the extension or the name is otherwise not allowed."
                   }
                 },
                 "required": [
@@ -999,6 +1109,7 @@
         "tags": [
           "Attachments"
         ],
+        "description": "Delete uploaded files with the uploader session or clean up expired files with a Simulator system session. The public Bearer route requires attachments.management.",
         "requestBody": {
           "content": {
             "application/json": {
@@ -1021,7 +1132,8 @@
             },
             "in": "query",
             "name": "forceDelete",
-            "required": false
+            "required": false,
+            "description": "Explicitly delete a file regardless of age or links. Requires a system session."
           }
         ],
         "responses": {
@@ -3391,14 +3503,28 @@
         "tags": [
           "Download"
         ],
+        "description": "Serves a meeting recording registered as an attachment, under its current name. Unknown keys answer 404.",
         "parameters": [
           {
+            "schema": {},
+            "in": "query",
+            "name": "origin",
+            "required": false,
+            "description": "Any non-empty value: serve as an attachment. Otherwise the recording is served inline; both carry its current name."
+          },
+          {
+            "schema": {},
+            "in": "query",
+            "name": "preview",
+            "required": false,
+            "description": "Open in a tab: the default, kept for the client links."
+          },
+          {
             "schema": {
-              "type": "string",
-              "format": "url"
+              "type": "string"
             },
             "in": "path",
-            "name": "fileName",
+            "name": "*",
             "required": true
           }
         ],
@@ -8259,7 +8385,8 @@
                   },
                   "originalDate": {
                     "type": "integer",
-                    "maximum": 2147483647000
+                    "maximum": 2147483647000,
+                    "description": "Business date of the transaction, Unix time in milliseconds. A value up to 2147483647 is taken as seconds and converted; 0 or no value = creation time."
                   }
                 }
               }
@@ -8326,7 +8453,8 @@
                   },
                   "originalDate": {
                     "type": "integer",
-                    "maximum": 2147483647000
+                    "maximum": 2147483647000,
+                    "description": "Business date of the transaction, Unix time in milliseconds. A value up to 2147483647 is taken as seconds and converted; 0 or no value = creation time."
                   }
                 },
                 "if": {
@@ -8446,7 +8574,8 @@
                   },
                   "originalDate": {
                     "type": "integer",
-                    "maximum": 2147483647000
+                    "maximum": 2147483647000,
+                    "description": "Business date of the transaction, Unix time in milliseconds. A value up to 2147483647 is taken as seconds and converted; 0 or no value = creation time."
                   }
                 }
               }
@@ -8678,7 +8807,8 @@
                   },
                   "originalDate": {
                     "type": "integer",
-                    "maximum": 2147483647000
+                    "maximum": 2147483647000,
+                    "description": "Business date of the transaction, Unix time in milliseconds. A value up to 2147483647 is taken as seconds and converted; 0 or no value = creation time."
                   }
                 },
                 "if": {
@@ -8852,7 +8982,8 @@
                     },
                     "originalDate": {
                       "type": "integer",
-                      "maximum": 2147483647000
+                      "maximum": 2147483647000,
+                      "description": "Business date of the transaction, Unix time in milliseconds. A value up to 2147483647 is taken as seconds and converted; 0 or no value = creation time."
                     }
                   },
                   "required": [
@@ -9332,7 +9463,8 @@
                         },
                         "originalDate": {
                           "type": "integer",
-                          "maximum": 2147483647000
+                          "maximum": 2147483647000,
+                          "description": "Business date of the transaction, Unix time in milliseconds. A value up to 2147483647 is taken as seconds and converted; 0 or no value = creation time."
                         }
                       },
                       "required": [
@@ -9403,7 +9535,8 @@
                         },
                         "originalDate": {
                           "type": "integer",
-                          "maximum": 2147483647000
+                          "maximum": 2147483647000,
+                          "description": "Business date of the transaction, Unix time in milliseconds. A value up to 2147483647 is taken as seconds and converted; 0 or no value = creation time."
                         }
                       },
                       "required": [
@@ -9545,7 +9678,8 @@
                         },
                         "originalDate": {
                           "type": "integer",
-                          "maximum": 2147483647000
+                          "maximum": 2147483647000,
+                          "description": "Business date of the transaction, Unix time in milliseconds. A value up to 2147483647 is taken as seconds and converted; 0 or no value = creation time."
                         }
                       },
                       "required": [
@@ -9616,7 +9750,8 @@
                         },
                         "originalDate": {
                           "type": "integer",
-                          "maximum": 2147483647000
+                          "maximum": 2147483647000,
+                          "description": "Business date of the transaction, Unix time in milliseconds. A value up to 2147483647 is taken as seconds and converted; 0 or no value = creation time."
                         }
                       },
                       "required": [
@@ -9776,7 +9911,8 @@
                         },
                         "originalDate": {
                           "type": "integer",
-                          "maximum": 2147483647000
+                          "maximum": 2147483647000,
+                          "description": "Business date of the transaction, Unix time in milliseconds. A value up to 2147483647 is taken as seconds and converted; 0 or no value = creation time."
                         }
                       },
                       "required": [
@@ -9823,7 +9959,8 @@
                         },
                         "originalDate": {
                           "type": "integer",
-                          "maximum": 2147483647000
+                          "maximum": 2147483647000,
+                          "description": "Business date of the transaction, Unix time in milliseconds. A value up to 2147483647 is taken as seconds and converted; 0 or no value = creation time."
                         }
                       },
                       "required": [
@@ -12757,7 +12894,8 @@
             },
             "in": "query",
             "name": "qFormId",
-            "required": false
+            "required": false,
+            "description": "Form ID, a comma-separated list (OR), or a plus-separated list (AND). Use %2B for + in a URL. Each AND list entry must be a 32-bit integer form ID. Invalid AND lists return HTTP 400."
           },
           {
             "schema": {
@@ -14430,7 +14568,8 @@
             },
             "in": "query",
             "name": "qFormId",
-            "required": false
+            "required": false,
+            "description": "Form ID, a comma-separated list (OR), or a plus-separated list (AND). Use %2B for + in a URL. Each AND list entry must be a 32-bit integer form ID. Invalid AND lists return HTTP 400."
           },
           {
             "schema": {
