@@ -171,6 +171,8 @@ share of a **Graphs** or **Layers** actor in the background:
   are not touched. A narrower grant lowers rules given there directly.
 - `recursive` is ignored. The result lists only the named object, predicted before the worker
   runs, and the task cannot be polled here.
+- The workspace's Actor Bag graph and its layers cannot be shared: pong refuses them ("You can
+  not share that system actor").
 
 1. **Finish building first**, then share once.
 2. **Pick the id**: the Graphs actor for the whole graph, the layer for one layer. The web UI also
