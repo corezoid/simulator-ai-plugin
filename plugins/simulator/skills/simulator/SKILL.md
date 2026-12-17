@@ -135,9 +135,10 @@ These apply to **every** answer you produce, regardless of which sub-skill is ac
   date in the value's own `timeZoneOffset` (a static value carries 0, i.e. its UTC date), not in
   the session's zone; give only the date. A `calendar` value with a time is converted like any
   other timestamp (the web UI shows it in the viewer's zone).
-- **Filters.** Apply exactly the conditions the user asked for. Do not drop items because of
-  their status (draft, archived, rejected, …) or any other condition the user did not set. If
-  you think such a condition matters, answer for the full set and point it out.
+- **Filters.** Apply exactly the conditions the user asked for. Do not add your own: no dropping
+  items by a status or a select value, or by any other condition the user did not set. If you
+  think such a condition matters, answer for the full set and point it out. Tool defaults
+  (`accountType` fact, verified-only `findSkill`) are deliberate; keep them.
 - **Past values.** No tool here reads an actor's change history. A value on a past date, or
   "before the last change", is unknown: say so and give the current value; never say it did not
   change. (Account balances on a date are readable: `getAccount` with `to`.)

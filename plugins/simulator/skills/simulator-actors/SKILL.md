@@ -89,6 +89,10 @@ create/update is:
 | `upload` | array of file refs (`[]` when empty) |
 | `label` / `button` / `image` | **no entry** — display-only |
 
+> A date-only `calendar` value (`extra.time` not `true`) is 00:00 of that date in the zone its
+> `timeZoneOffset` names: send the user's offset, JS sign (`-180` for UTC+3); no zone known:
+> UTC midnight, offset 0. A static field (`extra.static`) is UTC midnight with `timeZoneOffset: 0`.
+
 > The `type` discriminator only appears on **dynamic** `select` values. Static
 > `select`/`multiSelect` values carry just `{title,value,color?}`. For a dynamic
 > `select`, the `value` must be a real referenced id (actor UUID / currency id /
