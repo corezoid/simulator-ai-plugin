@@ -206,3 +206,42 @@ func TestReadAttachmentMissingFileName(t *testing.T) {
 		t.Errorf("error text = %q, want mention of fileName", tc.Text)
 	}
 }
+
+func TestReadAttachmentQuarantined(t *testing.T) {
+	for name, body := range map[string]string{
+		"pong":    `{"statusCode":403,"message":"File quarantined"}`,
+		"sim-api": "file quarantined",
+	} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusForbidden)
+			_, _ = w.Write([]byte(body))
+		}))
+		c := apiclient.New(srv.URL, "ws", func() (string, error) { return "Simulator t", nil }, false)
+		c.AuthHint = func(int) string { return "access denied" }
+		var req mcp.CallToolRequest
+		req.Params.Arguments = map[string]any{"fileName": "acc/2026/12/17/a1.pdf"}
+		res, _ := readAttachmentHandler(c)(context.Background(), req)
+		srv.Close()
+		tc, _ := res.Content[0].(mcp.TextContent)
+		if !res.IsError || !strings.Contains(tc.Text, "never served") || strings.Contains(tc.Text, "access denied") {
+			t.Errorf("%s: got %q, want a quarantine error without the access hint", name, tc.Text)
+		}
+	}
+}
+
+func TestReadAttachmentForbiddenKeepsHint(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = w.Write([]byte(`{"statusCode":403,"message":"Access denied"}`))
+	}))
+	defer srv.Close()
+	c := apiclient.New(srv.URL, "ws", func() (string, error) { return "Simulator t", nil }, false)
+	c.AuthHint = func(int) string { return "access denied hint" }
+	var req mcp.CallToolRequest
+	req.Params.Arguments = map[string]any{"fileName": "a1.pdf"}
+	res, _ := readAttachmentHandler(c)(context.Background(), req)
+	tc, _ := res.Content[0].(mcp.TextContent)
+	if !res.IsError || !strings.Contains(tc.Text, "access denied hint") {
+		t.Errorf("got %q, want the generic 403 with its hint", tc.Text)
+	}
+}

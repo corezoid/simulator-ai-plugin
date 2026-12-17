@@ -10,6 +10,8 @@
   that a page sends one `/send` at a time.
 
 ### Fixed
+- `readAttachment` on a file the antivirus quarantined (pong 403 "File quarantined") now says so
+  instead of adding the generic 403 advice (no access, check `WORKSPACE_ID`).
 - `pushSmartForm` rejected page configs that use components and keys added to the renderer since
   June (`extra.ignoreFormValidity` on a button, the `progressBar` class, the `extra` keys of the
   `graph`/`reactions` widgets, `table.extra.showScrollToTop`): the bundled CDU swagger is refreshed
