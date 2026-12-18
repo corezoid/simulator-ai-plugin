@@ -222,7 +222,7 @@ deleteAccount(actorId="<actor UUID>", currencyId=1, nameId="<aname>", accountTyp
 ```
 
 - `setAccountAmount` overrides the balance to a fixed value; `createTransaction` changes it incrementally with history. Prefer transactions for anything auditable.
-- `getAccounts(from, to)` (unixtime **milliseconds**) returns each account's **turnover** for that window instead of the live balance.
+- `getAccounts(from, to)`, `getAccount(accountId, from, to)` and `getBalance(actorId, currencyId, nameId, from, to)` (unixtime **milliseconds**) return the account **turnover** for that window instead of the all-time balance; `getBalance` and `getAccount` give the same amounts for the same account and period. Without `from`/`to` they return the all-time balance — never present that as a period figure.
 
 > **Locating which account to use — resolve the account NAME first, then the currency.**
 > An actor usually holds several accounts; the **`nameId`** (account name) is the primary

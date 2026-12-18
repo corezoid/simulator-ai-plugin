@@ -65,11 +65,14 @@ var accountOps = []Operation{
 	},
 	{
 		Name: "getBalance", Method: "GET", Path: "/accounts/{actorId}/{currencyId}/{nameId}",
-		Summary: "Get the current balance of one account on an actor. The returned `amount` is the real value as a decimal; the currency `precision` only controls display rounding, it is not a scaling factor.",
+		Summary: "Get the balance of one account on an actor: all-time by default, or the turnover for a period when `from`/`to` are given (same amounts as getAccount for the same account and period). The returned `amount` is the real value as a decimal; the currency `precision` only controls display rounding, it is not a scaling factor.",
 		Params: []Param{
 			{Name: "actorId", In: InPath, Type: "string", Required: true, Desc: "Actor UUID."},
 			{Name: "currencyId", In: InPath, Type: "number", Required: true, Desc: "Currency id."},
 			{Name: "nameId", In: InPath, Type: "string", Required: true, Desc: "Account name id."},
+			{Name: "from", In: InQuery, Type: "number", Desc: "Period start, unixtime in MILLISECONDS (turns the balance into the period turnover)."},
+			{Name: "to", In: InQuery, Type: "number", Desc: "Period end, unixtime in MILLISECONDS."},
+			{Name: "highPrecision", In: InQuery, Type: "boolean", Desc: "Return sums with high precision."},
 			fieldFilterParam("amount,availableAmount,holdAmount,currencyName,accountName"),
 		},
 	},
