@@ -223,15 +223,16 @@ Templates that define the structure of actors:
 
 ### Links (Edges)
 Connections between actors forming the graph:
-- Have a `type_id` from the workspace's edge type catalog
-- Can have `data`, `weight`, `order` properties
-- Directional: `from_actor_id` → `to_actor_id`
+- Have an `edgeTypeId` from the workspace's edge types (`getEdgeTypes`)
+- Can have a `name` and a `weight`
+- Directional: `source` → `target` (`createLink(source, target, edgeTypeId)`)
 
 ### Layers
 Visual organization containers:
 - Actors can be placed on multiple layers
 - Each actor on a layer has x/y position coordinates
-- Layers have types: tree, graph, process, dashboard
+- A layer's `type` (a field of the `Layers` form) is `graph` or `tree`; charts and dashboards
+  are actors placed on a layer, not layer types
 
 ### Accounts
 Financial and metric tracking attached to actors:
