@@ -209,7 +209,8 @@ createAccount(actorId="<actor UUID>", nameId="<mileage name>", currencyId=2, cou
 # Read
 getAccounts(actorId="<actor UUID>", filter="id,amount,currencyId,nameId")   # all on the actor
 getAccount(accountId="<account id>", trsCount=true)                          # one by id
-getBalance(actorId="<actor UUID>", currencyId=1, nameId="<account-name id>") # one by coordinates
+getBalance(actorId="<actor UUID>", currencyId=1, nameId="<account-name id>",
+           accountType="fact", incomeType="debit")                          # rows by coordinates (one per type × direction; narrow as here)
 getChildAccounts(actorId="<actor UUID>", nameId="<account-name id>", currencyId="1") # same account on child actors
 
 # Settings / fixed balance (accountType is part of the account key — usually "fact")
@@ -222,7 +223,7 @@ deleteAccount(actorId="<actor UUID>", currencyId=1, nameId="<aname>", accountTyp
 ```
 
 - `setAccountAmount` overrides the balance to a fixed value; `createTransaction` changes it incrementally with history. Prefer transactions for anything auditable.
-- `getAccounts(from, to)`, `getAccount(accountId, from, to)` and `getBalance(actorId, currencyId, nameId, from, to)` (unixtime **milliseconds**) return the account **turnover** for that window instead of the all-time balance; `getBalance` and `getAccount` give the same amounts for the same account and period. Without `from`/`to` they return the all-time balance — never present that as a period figure.
+- `getAccounts(from, to)`, `getAccount(accountId, from, to)` and `getBalance(actorId, currencyId, nameId, from, to)` (unixtime **milliseconds**) return the account **turnover** for that window instead of the all-time balance; `getBalance` and `getAccount` give the same amounts for the same account and period **per row** — `getBalance` returns one row per account type × direction, so for "the turnover" read `accountType="fact"` with the `incomeType` that answers the question (debit = outgoing, credit = incoming) instead of summing or picking a plan row. Without `from`/`to` they return the all-time balance — never present that as a period figure.
 
 > **Locating which account to use — resolve the account NAME first, then the currency.**
 > An actor usually holds several accounts; the **`nameId`** (account name) is the primary
