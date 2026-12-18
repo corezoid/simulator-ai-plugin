@@ -65,11 +65,16 @@ var accountOps = []Operation{
 	},
 	{
 		Name: "getBalance", Method: "GET", Path: "/accounts/{actorId}/{currencyId}/{nameId}",
-		Summary: "Get the current balance of one account on an actor. The returned `amount` is the real value as a decimal; the currency `precision` only controls display rounding, it is not a scaling factor.",
+		Summary: "Get the accounts of one account name + currency on an actor: a LIST with one row per account type × direction (at least fact-debit and fact-credit, plus plan/min/max/avg rows where they exist) — narrow it with `accountType`/`incomeType`. Each row holds the all-time balance by default, or that row's turnover for a period when `from`/`to` are given (per row, the same amounts as getAccount for that account and period). The returned `amount` is the real value as a decimal; the currency `precision` only controls display rounding, it is not a scaling factor.",
 		Params: []Param{
 			{Name: "actorId", In: InPath, Type: "string", Required: true, Desc: "Actor UUID."},
 			{Name: "currencyId", In: InPath, Type: "number", Required: true, Desc: "Currency id."},
 			{Name: "nameId", In: InPath, Type: "string", Required: true, Desc: "Account name id."},
+			{Name: "accountType", In: InQuery, Type: "string", Enum: accountTypes, Desc: "Only this value type (usually \"fact\"); all types when omitted."},
+			{Name: "incomeType", In: InQuery, Type: "string", Enum: []string{"debit", "credit"}, Desc: "Restrict the (period) turnover to one direction (debit = outgoing, credit = incoming); both rows when omitted."},
+			{Name: "from", In: InQuery, Type: "number", Desc: "Period start, unixtime in MILLISECONDS (turns the balance into the period turnover)."},
+			{Name: "to", In: InQuery, Type: "number", Desc: "Period end, unixtime in MILLISECONDS (defaults to now). Pass BOTH from and to: with `to` alone `from` defaults to 2023-01-01 00:00 UTC+2, so the result is NOT the all-time balance as of `to`."},
+			{Name: "highPrecision", In: InQuery, Type: "boolean", Desc: "Return sums with high precision. Only applies with from/to (ignored otherwise); the period is then summed by transaction creation time, not originalDate, so backdated transactions can give different amounts."},
 			fieldFilterParam("amount,availableAmount,holdAmount,currencyName,accountName"),
 		},
 	},

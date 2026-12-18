@@ -3,6 +3,10 @@
 ## [Unreleased]
 
 ### Added
+- `getBalance` takes `from`/`to` (unixtime ms, the period turnover of each row, as `getAccount`),
+  `highPrecision`, and `accountType`/`incomeType` to narrow its rows (one per account type ×
+  direction). Requires pong-server ≥ 5.196.0 (CE-16580): older versions drop `from`/`to` without
+  an error and return the all-time balance.
 - Smart Form skills cover control-cdu v0.53.2: `extra.ignoreFormValidity` on a `default` button
   (and the automatic disabling by form validity it turns off), `[h1]`…`[h6]` heading tags for
   labels and form titles, `autoFocus`, keyboard focus of `modal` sections, and the single
