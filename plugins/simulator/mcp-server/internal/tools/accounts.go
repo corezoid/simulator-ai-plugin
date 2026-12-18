@@ -71,7 +71,7 @@ var accountOps = []Operation{
 			{Name: "currencyId", In: InPath, Type: "number", Required: true, Desc: "Currency id."},
 			{Name: "nameId", In: InPath, Type: "string", Required: true, Desc: "Account name id."},
 			{Name: "from", In: InQuery, Type: "number", Desc: "Period start, unixtime in MILLISECONDS (turns the balance into the period turnover)."},
-			{Name: "to", In: InQuery, Type: "number", Desc: "Period end, unixtime in MILLISECONDS. With `to` alone (no `from`) the result is the balance AS OF `to`, not a period turnover."},
+			{Name: "to", In: InQuery, Type: "number", Desc: "Period end, unixtime in MILLISECONDS (defaults to now). Pass BOTH from and to: with `to` alone `from` defaults to 2023-01-01 00:00 UTC+2, so the result is NOT the all-time balance as of `to`."},
 			{Name: "highPrecision", In: InQuery, Type: "boolean", Desc: "Return sums with high precision. Only applies with from/to (ignored otherwise); the period is then summed by transaction creation time, not originalDate, so backdated transactions can give different amounts."},
 			fieldFilterParam("amount,availableAmount,holdAmount,currencyName,accountName"),
 		},
