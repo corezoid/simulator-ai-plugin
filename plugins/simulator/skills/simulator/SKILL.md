@@ -221,6 +221,11 @@ Templates that define the structure of actors:
 - Forms define field types: text, number, select, date, checkbox, file, formula, etc.
 - Forms can define default account structures for actors created from them
 
+### Graphs
+A graph is actors (nodes) and the links (edges) between them on a layer: when you put related
+actors on a layer, create and place their links by default (`simulator-graph`, "A graph is nodes
+and the edges between them").
+
 ### Links (Edges)
 Connections between actors forming the graph:
 - Have a `type_id` from the workspace's edge type catalog

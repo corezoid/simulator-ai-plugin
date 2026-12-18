@@ -46,6 +46,7 @@ shape right is the whole job, so this skill exists to make that mechanical.
 > - **`simulator-actors`** (this skill) creates/edits the *records* of that template.
 > - **`simulator-graph`** handles graph *structure* — links, layers, FlowchartBlock
 >   diagrams. If the user wants to wire actors together or place them on a layer, defer there.
+>   When you place related actors on a layer, also create and place their links (`simulator-graph`).
 > - **`simulator-finance`** handles accounts/transactions on actors.
 
 ## Workspace Context Check (MANDATORY FIRST STEP)

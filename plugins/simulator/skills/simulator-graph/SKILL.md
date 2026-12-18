@@ -55,6 +55,26 @@ Simulator.Company using the `simulator` MCP server.
 | **Graph file**  | A YAML file named `<layerId>.yaml` in the current working directory describing the full layer state. |
 | **laId**        | Layer Actor ID. Assigned by `manageLayerActors` when an actor is placed on a layer.                        |
 
+### A graph is nodes and the edges between them
+
+- A **graph** is actors (nodes) and the links (edges) between them, placed on a layer; nodes
+  without edges are a list, not a graph. The Graph actor is only the container of its layers.
+- **Edges are part of the default result.** When you put actors on a layer, create the links
+  for the relationships the user states or the content makes plain (steps of a process, a
+  parent and its parts), even if the user never says "link" or "connect", and place each on
+  that layer with `manageLayerActors`, giving the `laId`s of both ends (Link Operations below);
+  in the file workflow, list them under `edges:` and `pushGraphFile` does both. Leave nodes
+  unconnected when the user asks for that or they are charts, labels or pictures. Ask when a
+  relationship is unclear.
+- **An actor-typed field already creates its link.** Picking an actor in an actor-reference
+  field creates a `hierarchy` link (direction per `extra.reverseEdge`), not on your layer: find
+  it (`getActorLinks`) and place it with `manageLayerActors`, giving both `laId`s; do not create
+  another link for that pair. Listing it under `edges:` in a graph file is fine (the existing
+  link is reused).
+- Tree link types (`isTree: true` in `getEdgeTypes`, e.g. `calculatedTree`) refuse a second
+  parent; `hierarchy` is not one.
+- At the end, check the node and edge counts with `layerStats`.
+
 ---
 
 ## Primary Workflow — File-Based Graph Building
