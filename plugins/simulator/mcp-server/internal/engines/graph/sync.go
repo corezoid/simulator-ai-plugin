@@ -3,6 +3,7 @@ package graph
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"os"
@@ -20,6 +21,45 @@ type GraphFile struct {
 	LayerID string       `yaml:"layerId"`
 	Actors  []GraphActor `yaml:"actors"`
 	Edges   []GraphEdge  `yaml:"edges"`
+
+	// noEdgesKey is set by parseGraphFile when the file has no `edges:` key at
+	// all. A full sync then must not read the file as "the layer has no edges".
+	noEdgesKey bool
+}
+
+// parseGraphFile parses a graph YAML file. It refuses an empty file and
+// top-level keys the format does not define: a misspelled edge list (`links:`)
+// would otherwise be dropped silently and read as "no edges", and an empty file
+// read as "the layer is empty". `sim:` sections (docs/simulation) are ignored.
+func parseGraphFile(raw []byte) (GraphFile, error) {
+	var graph GraphFile
+	graph.noEdgesKey = true
+	if err := yaml.Unmarshal(raw, &graph); err != nil {
+		return graph, fmt.Errorf("cannot parse YAML: %w", err)
+	}
+	var doc yaml.Node
+	if err := yaml.Unmarshal(raw, &doc); err != nil {
+		return graph, fmt.Errorf("cannot parse YAML: %w", err)
+	}
+	if len(doc.Content) == 0 || doc.Content[0].Kind != yaml.MappingNode {
+		return graph, errors.New("the file is empty or not a YAML mapping: a graph file has `layerId`, `actors` and `edges`")
+	}
+	var unknown []string
+	top := doc.Content[0].Content // key, value, key, value, …
+	for i := 0; i+1 < len(top); i += 2 {
+		switch top[i].Value {
+		case "layerId", "actors", "sim":
+		case "edges":
+			graph.noEdgesKey = false
+		default:
+			unknown = append(unknown, top[i].Value)
+		}
+	}
+	if len(unknown) > 0 {
+		return graph, fmt.Errorf("unknown top-level key(s) %s: a graph file has only `layerId`, `actors`, `edges` and `sim` "+
+			"(if one of them is the edge list, rename it to `edges:`)", strings.Join(unknown, ", "))
+	}
+	return graph, nil
 }
 
 type GraphActor struct {
@@ -185,9 +225,9 @@ func handlePushGraphFile(ctx context.Context, req mcp.CallToolRequest) (*mcp.Cal
 		return mcp.NewToolResultError(fmt.Sprintf("[Error] cannot read file %s: %v", filePath, err)), nil
 	}
 
-	var graph GraphFile
-	if parseErr := yaml.Unmarshal(rawData, &graph); parseErr != nil {
-		return mcp.NewToolResultError(fmt.Sprintf("[Error] cannot parse YAML %s: %v", filePath, parseErr)), nil
+	graph, parseErr := parseGraphFile(rawData)
+	if parseErr != nil {
+		return mcp.NewToolResultError(fmt.Sprintf("[Error] %s: %v", filePath, parseErr)), nil
 	}
 
 	result, syncErr := PushGraphFile(graph, ecore.WorkspaceIDForContext(ctx), layerID, ecore.AuthHeaderForContext(ctx), ecore.BuildBaseURLForContext(ctx))
@@ -213,8 +253,9 @@ func handlePushGraphFile(ctx context.Context, req mcp.CallToolRequest) (*mcp.Cal
 			"recreated": result.ActorsRecreated,
 		},
 		"edges": map[string]int{
-			"created": result.EdgesCreated,
-			"deleted": result.EdgesDeleted,
+			"created":   result.EdgesCreated,
+			"deleted":   result.EdgesDeleted,
+			"notPlaced": result.EdgesNotPlaced,
 		},
 		"fileUpdated": true,
 	}
