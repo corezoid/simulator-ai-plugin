@@ -188,7 +188,7 @@ var graphOps = []Operation{
 	{
 		Name: "getLayerActorsPaginated", Method: "GET", Path: "/graph_layers/paginated/{actorId}",
 		Summary: "PREFERRED way to read a layer's contents — works for a layer of ANY size. Returns ONE page of either nodes or edges (not both): pass type=nodes to page the placed actors, type=edges to page the links. " +
-			"Walk a collection by incrementing offset until you get a short or empty page, then repeat for the other type. Use layerStats first to learn how many of each there are. `filter` projects node fields to keep pages small. " +
+			"Walk a collection by adding `limit` to offset and stop only at an EMPTY page: a short page is not the last, because the server drops placements of deleted actors/edges after applying the limit. Then repeat for the other type. layerStats gives the expected counts (they can lag right after a deletion); use them as a guide, not as the stop condition. `filter` projects node fields to keep pages small. " +
 			"Reach for getLayerActors only as a small-layer shortcut — it loads everything at once and fails on large layers.",
 		Params: []Param{
 			{Name: "actorId", In: InPath, Type: "string", Required: true, Desc: "Layer actor UUID."},
