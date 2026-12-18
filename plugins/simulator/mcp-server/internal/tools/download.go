@@ -3,6 +3,7 @@ package tools
 import (
 	"context"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"net/url"
 	"path"
@@ -75,6 +76,10 @@ func readAttachmentHandler(c *apiclient.Client) server.ToolHandlerFunc {
 		reqPath := "/download/" + encodeFilePath(fileName)
 		raw, err := c.DoRaw(ctx, "GET", reqPath, nil, nil, readAttachmentFetchCap)
 		if err != nil {
+			if quarantined(err) {
+				return mcp.NewToolResultError(fmt.Sprintf("[Error] readAttachment %q: the antivirus "+
+					"scan rejected this file (infected or the scan failed) and it is never served; tell the user", fileName)), nil
+			}
 			return mcp.NewToolResultError(fmt.Sprintf("[Error] readAttachment %q: %v", fileName, err)), nil
 		}
 
@@ -90,6 +95,15 @@ func readAttachmentHandler(c *apiclient.Client) server.ToolHandlerFunc {
 			return binaryAttachmentResult(raw, fileName, display, ct), nil
 		}
 	}
+}
+
+// quarantined reports the 403 pong-server answers for a file the antivirus rejected
+// ("File quarantined"; ufs's own reply never reaches us, pong rewrites it). The generic 403
+// hint (no access, wrong workspace) would send the model the wrong way.
+func quarantined(err error) bool {
+	var apiErr *apiclient.APIError
+	return errors.As(err, &apiErr) && apiErr.Status == 403 &&
+		strings.Contains(strings.ToLower(apiErr.Body), "quarantined")
 }
 
 // textAttachmentResult returns the file as inline text, truncating to the text cap.
