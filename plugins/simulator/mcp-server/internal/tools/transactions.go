@@ -5,7 +5,8 @@ package tools
 var transactionOps = []Operation{
 	{
 		Name: "createTransaction", Method: "POST", Path: "/transactions/{accountId}",
-		Summary: "Record a transaction on an account. Pass a stable `ref` to make it idempotent (safe to retry).",
+		Summary: "Record a transaction on an account. Pass a stable `ref` to make it idempotent (safe to retry). " +
+			"Pass `originalDate` to book it on a business date other than now (e.g. a backdated entry).",
 		Params: []Param{
 			{Name: "accountId", In: InPath, Type: "string", Required: true, Desc: "Target account id."},
 			{Name: "amount", In: InBody, Type: "number", Desc: "Signed amount in the account's currency, as the real value (e.g. 500 means 500 USD). Stored as a decimal — do NOT scale by the currency precision/10^decimals; precision only controls display rounding."},
@@ -14,7 +15,8 @@ var transactionOps = []Operation{
 			{Name: "commission", In: InBody, Type: "number", Desc: "Optional commission amount."},
 			{Name: "data", In: InBody, Type: "object", Desc: "Optional structured payload."},
 			{Name: "parentRef", In: InBody, Type: "string", Desc: "Reference of a parent transaction."},
-			{Name: "expiration", In: InBody, Type: "number", Desc: "Expiration timestamp for a 2-step hold."},
+			{Name: "expiration", In: InBody, Type: "number", Desc: "Expiration of a 2-step hold, Unix SECONDS (not ms; default now + 30 days)."},
+			{Name: "originalDate", In: InBody, Type: "number", Desc: "Business date, Unix ms. Omit = the entry time."},
 			{Name: "noRetry", In: InQuery, Type: "boolean", Desc: "Disable server-side retry."},
 		},
 	},
@@ -32,16 +34,21 @@ var transactionOps = []Operation{
 	},
 	{
 		Name: "getTransactions", Method: "GET", Path: "/transactions/{actorId}",
-		Summary: "List transactions for one account on an actor.",
+		Summary: "List transactions for one account on an actor. " +
+			"Without BOTH `from` and `to` only the current month is listed; pass both for older ones " +
+			"(Unix ms; by entry time, not business date; at most 366 days apart).",
+		Resolve: msTimestamps("from", "to"),
 		Params: []Param{
 			{Name: "actorId", In: InPath, Type: "string", Required: true, Desc: "Actor UUID."},
 			{Name: "currencyId", In: InQuery, Type: "number", Required: true, Desc: "Currency id."},
 			{Name: "nameId", In: InQuery, Type: "string", Required: true, Desc: "Account name id."},
 			{Name: "accountType", In: InQuery, Type: "string", Enum: accountTypes, Desc: "Account type."},
 			{Name: "incomeType", In: InQuery, Type: "string", Enum: []string{"debit", "credit"}, Desc: "Filter by direction."},
+			{Name: "from", In: InQuery, Type: "number", Desc: "Window start (exclusive), Unix ms."},
+			{Name: "to", In: InQuery, Type: "number", Desc: "Window end (inclusive), Unix ms."},
 			{Name: "limit", In: InQuery, Type: "number", Desc: "Page size."},
 			{Name: "offset", In: InQuery, Type: "number", Desc: "Page offset."},
-			fieldFilterParam("id,amount,createdAt,comment,ref,incomeType"),
+			fieldFilterParam("id,amount,createdAt,originalDate,comment,ref,incomeType"),
 		},
 	},
 	{
@@ -111,11 +118,13 @@ var transactionOps = []Operation{
 	},
 	{
 		Name: "filterTransfers", Method: "POST", Path: "/transfers/filter/{accId}",
-		Summary: "List/filter transfers in a workspace over a time window, optionally by account, actor, amount, direction or text.",
+		Summary: "List/filter transfers in a workspace over a time window, optionally by account, actor, amount, direction or text. " +
+			"`from`/`to` are Unix ms, by entry time, at most 366 days apart.",
+		Resolve: msTimestamps("from", "to"),
 		Params: []Param{
 			{Name: "accId", In: InPath, Type: "string", Required: true, Desc: "Workspace id. Defaults to the configured workspace if omitted."},
-			{Name: "from", In: InBody, Type: "number", Required: true, Desc: "Window start, unixtime."},
-			{Name: "to", In: InBody, Type: "number", Required: true, Desc: "Window end, unixtime."},
+			{Name: "from", In: InBody, Type: "number", Required: true, Desc: "Window start (inclusive), Unix ms."},
+			{Name: "to", In: InBody, Type: "number", Required: true, Desc: "Window end (exclusive), Unix ms."},
 			{Name: "accounts", In: InBody, Type: "array", Desc: "Filter by accounts: array of {nameId, currencyId}."},
 			{Name: "actors", In: InBody, Type: "array", Desc: "Filter by actor UUIDs."},
 			{Name: "incomeType", In: InBody, Type: "string", Enum: []string{"credit", "debit"}, Desc: "Direction filter."},
