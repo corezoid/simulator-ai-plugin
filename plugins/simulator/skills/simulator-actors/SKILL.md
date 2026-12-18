@@ -168,7 +168,6 @@ createActor(
   title="Toyota Camry 2023",
   color="#409547",                 # optional
   ref="car-toyota-camry-2023",     # optional, unique per form
-  contextLayerId="<layer UUID>",   # optional — place it on a layer
   data={
     "item_make":  "Toyota",
     "item_model": "Camry",
