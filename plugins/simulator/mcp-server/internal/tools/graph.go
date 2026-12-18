@@ -64,6 +64,40 @@ func resolveHierarchyForLinks(ctx context.Context, args map[string]any, c *apicl
 	return nil
 }
 
+// requireEdgeLaIDs refuses a manageLayerActors call that places an edge without
+// both laIdSource and laIdTarget. pong accepts that on purpose: it checks that
+// both actors are on the layer (validateLayerAccess.js) and stores NULL laIds.
+// The open-layer skeleton returns that row (graphLayersDB.js getLayerSkeleton),
+// but the editor attaches skeleton edges only by laId (pong-front-end
+// graphDiscovery.js), and the viewport, Gantt and page loaders do not return it
+// at all: it is counted and not drawn. Other items pass unchanged.
+func requireEdgeLaIDs(_ context.Context, args map[string]any, _ *apiclient.Client) error {
+	items, ok := args["items"].([]any)
+	if !ok {
+		return nil
+	}
+	for i, it := range items {
+		m, _ := it.(map[string]any)
+		data, _ := m["data"].(map[string]any)
+		if m["action"] != "create" || data == nil || data["type"] != "edge" {
+			continue
+		}
+		if !hasLaID(data["laIdSource"]) || !hasLaID(data["laIdTarget"]) {
+			return fmt.Errorf("items[%d]: an edge placement needs both laIdSource and laIdTarget — the laIds "+
+				"of its source and target nodes on this layer; without them it is stored but not drawn. Take them "+
+				"from data.nodesMap of the call that placed the nodes, or from getAllLayerPlacements", i)
+		}
+	}
+	return nil
+}
+
+// hasLaID reports whether v is a usable laId: a positive integer, as a number or
+// a numeric string (pong's schema types it as a string; callers send either).
+func hasLaID(v any) bool {
+	n, ok := asInt(v)
+	return ok && n > 0
+}
+
 // hierarchyEdgeTypeID resolves the active workspace's hierarchy edge type id by
 // name (edge type ids are workspace-scoped).
 func hierarchyEdgeTypeID(ctx context.Context, c *apiclient.Client) (int, error) {
@@ -211,9 +245,11 @@ var graphOps = []Operation{
 	{
 		Name: "manageLayerActors", Method: "POST", Path: "/graph_layers/actors/{actorId}",
 		Summary: "Place or remove nodes/edges on a layer. Pass an array of {action: create|delete, data: {id, type: node|edge, position?}} items. An edge placement may also carry a line style — see `items`. A NODE placement can render the actor's `description` as a borderless text label instead of a node circle via `data.layerSettings:{isTextNode:true, textNodeScale:1.5, textWidth:300, textHeight:50}` — size the box to the text (≈16·scale px/char) or it wraps and breaks; see the simulator-graph skill.",
+		Resolve: requireEdgeLaIDs,
 		Params: []Param{
 			{Name: "actorId", In: InPath, Type: "string", Required: true, Desc: "Layer actor UUID."},
 			{Name: "items", In: InBodyRoot, Type: "array", Required: true, Desc: "Array of {action, data:{id, type, position?, laIdSource?, laIdTarget?}} actions. " +
+				"An edge create requires both laIdSource and laIdTarget (the laIds of its two nodes on this layer); it is refused without them. " +
 				"For an EDGE (type:\"edge\"), data also accepts `layerSettings:{lineStyle:\"solid\"|\"dashed\"|\"dotted\", curveStyle:\"curved\"|\"rounded\"|\"roundedDownward\"|\"straight\", color:\"#RRGGBB\" (6-digit hex only — no #abc shorthand, no alpha), width:2 (integer ≥ 1), routingPoints:[{w:number, d:number}] (manual-routing waypoints)}` to style the line (omit → solid). " +
 				"To CHANGE an existing edge's style, delete its placement and create it again with the new lineStyle — re-creating without deleting first adds a duplicate edge placement."},
 			{Name: "withNum", In: InQuery, Type: "boolean", Desc: "Return counts in the response."},
