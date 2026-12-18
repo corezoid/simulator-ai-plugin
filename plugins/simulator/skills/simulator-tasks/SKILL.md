@@ -125,7 +125,7 @@ it, `ds` = legally signs it. `view`/`modify`/`remove` are required booleans; the
 role flags are optional.
 
 ```
-saveAccessRules(objType="actor", objId="<taskId>", rules=[
+saveAccessRules(objType="actor", objId="<taskId>", notify=false, rules=[
   # Executor — can act on and complete the task:
   { "action":"create", "data":{ "userId": <executorId>,
       "privs":{ "view":true, "modify":true, "remove":false, "execute":true } } },
@@ -144,7 +144,7 @@ For a **legal document** that needs a qualified e-signature, grant `ds` instead 
 in addition to) `sign`, and order signers with `reactionOrders.ds`:
 
 ```
-saveAccessRules(objType="actor", objId="<taskId>", rules=[
+saveAccessRules(objType="actor", objId="<taskId>", notify=false, rules=[
   { "action":"create", "data":{ "userId": <signerId>,
       "privs":{ "view":true, "modify":false, "remove":false, "ds":true },
       "reactionOrders":{ "ds": 1 } } }
@@ -192,8 +192,9 @@ they can):
   `action:"delete"` (grantee id only) to remove someone.
 - **Assign to a group.** Use `groupId` instead of `userId` in the rule (resolve it with
   `getUser(type="group")`).
-- **Many tasks at once.** Create each Events actor, then `bulkSaveAccessRules` (≤50
-  objects) to assign roles across all of them in one call.
+- **Many tasks at once.** Create each Events actor, then assign roles with one
+  `saveAccessRules(..., notify=false)` per task (`bulkSaveAccessRules` has no `notify`: every
+  task would push to and e-mail its people). Ask first when many people would get mail.
 - **Find a person's tasks.** `filterActors(formId=<EventsFormId>, q="chatType=",
   members="<userId>:execute")` — Events actors with an empty chatType where that user
   has the execute role. (Use `q="chatType="` to exclude chats.)
@@ -206,9 +207,9 @@ they can):
   `data`; grant `execute` / `sign` / `ds` via `saveAccessRules`.
 - **Resolve every `userId` first** (`searchUsers` / `getUsers`) — grantees must belong to
   the workspace or the rule is rejected. Don't guess ids.
-- **Confirm before assigning on someone's behalf** if it notifies them — `saveAccessRules`
-  (default `notify=true`) and reactions notify the people involved. Use `notify=false`
-  to stay quiet.
+- **Send `notify=false`** on `saveAccessRules` (its default is true) unless the user asks to
+  tell the assignees (`simulator-access`); the task's owner, if not you, still gets an "Access
+  changed" e-mail. Reactions notify the people involved too.
 - **`execute` vs `sign` vs `ds`.** `execute` = the doer; `sign` = an approval/sign-off;
   `ds` = a legally-binding digital signature (use for юридичні документи). Pick by intent.
 - `startDate`/`endDate` are **required** and are plain unix **seconds** on Events.
