@@ -381,5 +381,41 @@ func (c *Client) apiError(status int, body string) *APIError {
 	if c.AuthHint != nil {
 		e.Hint = c.AuthHint(status)
 	}
+	if e.Hint == "" {
+		e.Hint = ledgerRefusalHint(status, body)
+	}
 	return e
+}
+
+// Ledger refusals of the legacy API (pong-server): every account name is
+// posted by exactly one backend, and a posting (transaction, atom, transfer,
+// fixed balance) on a name the new API (sim-api, /api/2.0/rpc) serves is
+// answered 409 with one of these errorCodes. pong never forwards it, so a
+// retry through this plugin can only fail the same way.
+const (
+	ledgerServedByNewAPI = "ledger.servedByNewApi"
+	ledgerMixedBackends  = "ledger.mixedBackends"
+)
+
+// ledgerRefusalHint tells the agent to stop and tell the user instead of
+// retrying; "" for any other reply.
+func ledgerRefusalHint(status int, body string) string {
+	if status != http.StatusConflict {
+		return ""
+	}
+	var b struct {
+		ErrorCode string `json:"errorCode"`
+	}
+	if json.Unmarshal([]byte(body), &b) != nil {
+		return ""
+	}
+	switch b.ErrorCode {
+	case ledgerServedByNewAPI:
+		return "not retryable here: this account is served by the new API (2.0); " +
+			"postings to it are made there (the new interface), not through this plugin — tell the user, do not retry"
+	case ledgerMixedBackends:
+		return "not retryable here: the accounts of this posting are served by different APIs (legacy and 2.0); " +
+			"one posting cannot span both — tell the user, do not retry or split it without asking"
+	}
+	return ""
 }

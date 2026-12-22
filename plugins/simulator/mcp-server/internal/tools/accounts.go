@@ -17,6 +17,20 @@ var accountTypes = []string{"fact", "plan", "min", "max", "avg"}
 // history-less tally (see the counters API). Default amount.
 var counterTypes = []string{"amount", "counter", "systemCounter", "uniqCounter"}
 
+// Ledger routing (pong-server): every account NAME is posted by exactly one
+// backend — this legacy API or the new API (sim-api, 2.0). Reads say which
+// (`ledgerBackend`, already effective: the workspace ledger mode applied);
+// a posting through these tools on a name the new API serves is refused with
+// HTTP 409 and is never forwarded, so retrying cannot help.
+const (
+	ledgerReadNote = " Each account / account-name row also carries `ledgerBackend`: \"legacy\" = postings go through these tools; " +
+		"\"simapi\" = served by the new API (2.0) — balances read normally, but transactions/transfers/setAccountAmount here are refused (409). " +
+		"`ledgerBackendSince` = when it last changed (ms; null if never)."
+	ledgerPostingNote = " Refused with HTTP 409 `ledger.servedByNewApi` when an account's name is served by the new API (2.0) " +
+		"(read field `ledgerBackend`=\"simapi\"), or `ledger.mixedBackends` when the accounts involved are served by different APIs. " +
+		"NOT retryable here: tell the user the account is served by the new API (2.0), where postings to it are made — do not retry, split or reroute it."
+)
+
 // accountOps — accounts on actors, plus the workspace-level currency and
 // account-name reference data they depend on.
 var accountOps = []Operation{
@@ -40,7 +54,8 @@ var accountOps = []Operation{
 		Name: "getAccounts", Method: "GET", Path: "/accounts/{actorId}",
 		Summary: "List the accounts on an actor with their balances. Pass `from`/`to` to get each account's turnover/balance over that period (the account's movements summed within the window) — this is the account turnover for the period. The returned `amount` is the real balance value as a decimal (e.g. 1600 = 1600 USD); the currency `precision` only controls display rounding — do NOT divide by 10^precision. " +
 			"PAGINATION: the backend's default page is ~30 rows and the response carries NO has-more marker, so accounts created last (usually the ones you are looking for) silently fall off the first page — this tool therefore requests limit=100 (the backend max) when you don't pass `limit` yourself. If an actor may hold more than 100 accounts, page with `offset` until a short page. Note `total:true` counts only fact-type accounts. " +
-			"An account you KNOW exists (createAccount succeeded / \"already exist\") but that never appears in any page means you lack access to its (nameId, currencyId) PAIR — see createAccountPair.",
+			"An account you KNOW exists (createAccount succeeded / \"already exist\") but that never appears in any page means you lack access to its (nameId, currencyId) PAIR — see createAccountPair." +
+			ledgerReadNote,
 		Resolve: defaultAccountsLimit,
 		Params: []Param{
 			{Name: "actorId", In: InPath, Type: "string", Required: true, Desc: "Actor UUID."},
@@ -65,7 +80,8 @@ var accountOps = []Operation{
 	},
 	{
 		Name: "getBalance", Method: "GET", Path: "/accounts/{actorId}/{currencyId}/{nameId}",
-		Summary: "Get the accounts of one account name + currency on an actor: a LIST with one row per account type × direction (at least fact-debit and fact-credit, plus plan/min/max/avg rows where they exist) — narrow it with `accountType`/`incomeType`. Each row holds the all-time balance by default, or that row's turnover for a period when `from`/`to` are given (per row, the same amounts as getAccount for that account and period). The returned `amount` is the real value as a decimal; the currency `precision` only controls display rounding, it is not a scaling factor.",
+		Summary: "Get the accounts of one account name + currency on an actor: a LIST with one row per account type × direction (at least fact-debit and fact-credit, plus plan/min/max/avg rows where they exist) — narrow it with `accountType`/`incomeType`. Each row holds the all-time balance by default, or that row's turnover for a period when `from`/`to` are given (per row, the same amounts as getAccount for that account and period). The returned `amount` is the real value as a decimal; the currency `precision` only controls display rounding, it is not a scaling factor." +
+			ledgerReadNote,
 		Params: []Param{
 			{Name: "actorId", In: InPath, Type: "string", Required: true, Desc: "Actor UUID."},
 			{Name: "currencyId", In: InPath, Type: "number", Required: true, Desc: "Currency id."},
@@ -136,7 +152,7 @@ var accountOps = []Operation{
 	},
 	{
 		Name: "getAccountNames", Method: "GET", Path: "/account_names/{accId}",
-		Summary: "List account-name categories in the workspace.",
+		Summary: "List account-name categories in the workspace." + ledgerReadNote,
 		Params: []Param{
 			{Name: "accId", In: InPath, Type: "string", Required: true, Desc: "Workspace id. Defaults to the configured workspace if omitted."},
 			{Name: "limit", In: InQuery, Type: "number", Desc: "Page size."},
@@ -156,7 +172,7 @@ var accountOps = []Operation{
 	},
 	{
 		Name: "searchAccountNames", Method: "GET", Path: "/account_names/search/{accId}/{query}",
-		Summary: "Search account-name categories by name in a workspace.",
+		Summary: "Search account-name categories by name in a workspace." + ledgerReadNote,
 		Params: []Param{
 			{Name: "accId", In: InPath, Type: "string", Required: true, Desc: "Workspace id. Defaults to the configured workspace if omitted."},
 			{Name: "query", In: InPath, Type: "string", Required: true, Desc: "Search text (name or fragment)."},
@@ -179,7 +195,8 @@ var accountOps = []Operation{
 	{
 		Name: "getAccount", Method: "GET", Path: "/accounts/single/{accountId}",
 		Summary: "Get one account by its id (balance, settings, optional privileges/turnover). " +
-			"The `amount` is the real balance value as a decimal — do NOT scale by the currency precision.",
+			"The `amount` is the real balance value as a decimal — do NOT scale by the currency precision." +
+			ledgerReadNote,
 		Params: []Param{
 			{Name: "accountId", In: InPath, Type: "string", Required: true, Desc: "Account id."},
 			{Name: "from", In: InQuery, Type: "number", Desc: "Period start, unixtime in MILLISECONDS (turns the balance into the period turnover)."},
@@ -193,7 +210,8 @@ var accountOps = []Operation{
 	{
 		Name: "setAccountAmount", Method: "PUT", Path: "/accounts/amount/{accountId}",
 		Summary: "Set an account's balance to a fixed value (a correction/override, not a transaction). " +
-			"Pass the real value as a decimal — not scaled by the currency precision. Irreversible adjustment — confirm first.",
+			"Pass the real value as a decimal — not scaled by the currency precision. Irreversible adjustment — confirm first." +
+			ledgerPostingNote,
 		Params: []Param{
 			{Name: "accountId", In: InPath, Type: "string", Required: true, Desc: "Account id."},
 			{Name: "amount", In: InBody, Type: "number", Required: true, Desc: "The new fixed balance, as the real value in the account's currency."},
@@ -201,7 +219,7 @@ var accountOps = []Operation{
 	},
 	{
 		Name: "getChildAccounts", Method: "GET", Path: "/accounts/children/{actorId}",
-		Summary: "List the matching accounts on the child actors of an actor (for one account name + currency).",
+		Summary: "List the matching accounts on the child actors of an actor (for one account name + currency)." + ledgerReadNote,
 		Params: []Param{
 			{Name: "actorId", In: InPath, Type: "string", Required: true, Desc: "Parent actor UUID."},
 			{Name: "nameId", In: InQuery, Type: "string", Required: true, Desc: "Account name id to look up on each child."},
