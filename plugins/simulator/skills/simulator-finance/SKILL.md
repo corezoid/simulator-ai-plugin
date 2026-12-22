@@ -185,6 +185,36 @@ affected. Use it for clearing/settlement categories that must always balance aga
 counterparty. Set/clear it with `updateAccountName(..., transferOnly=...)`; omit the field to
 leave it unchanged. The flag is returned on every account-name read.
 
+### Accounts served by the new API (`ledgerBackend`)
+
+Every account **name** is posted by exactly one backend: this API (the one these tools call) or
+the new API (sim-api, 2.0). Every account and account-name read (`getAccounts`, `getAccount`,
+`getBalance`, `getAccountNames`, `searchAccountNames`) returns **`ledgerBackend`** next to
+`transferOnly` (not `getChildAccounts`: its child rows carry neither — they share one `nameId`, so
+read that name's backend with one of the tools above):
+
+- `"legacy"` — postings go through these tools as usual;
+- `"simapi"` — the new API (2.0) serves this name. Balances and history still read normally
+  here, but **every posting through these tools is refused** — `createTransaction`,
+  `finalizeTransaction`, `atomCreateTransaction`, `createTransfer`, `createTransferTwoStep`,
+  `setAccountAmount` — with `HTTP 409` `errorCode: "ledger.servedByNewApi"` (with `accountId`,
+  `nameId`). A limit is a posting too: `createAccount` with a non-zero `minLimit`/`maxLimit` and
+  `updateAccount` that changes either are refused the same way before anything is written — the
+  same call without the limit fields goes through, and the limits are set in the new interface. When the legs of one posting are served by different APIs the answer is
+  `409 ledger.mixedBackends` (with `names: [{id, backend}]`). In a workspace whose whole ledger
+  moved to the new API every posting is refused this way, system accounts included.
+
+`ledgerBackendSince` (ms, `null` if never switched) says when that last changed. Owners switch a
+name in the new interface (Edit account → Details); there is no tool for it here.
+
+**On either 409: stop.** It is not retryable through these tools (the old API never forwards a
+posting), and the error carries a "do not retry" hint. Tell the user plainly that the account
+(name it) **is served by the new API (2.0)** and that the posting has to be made there (the new
+interface). Do not retry, do not split a mixed transfer into per-API pieces, and do not reach the
+same balance another way (e.g. `setAccountAmount` instead of a transaction) — each of those is
+refused too, or would bypass the owner's decision. Before a planned posting you can check
+`ledgerBackend` on the accounts involved and say so up front.
+
 ---
 
 ## Accounts (on an actor)
@@ -478,6 +508,10 @@ hold by its `ref` (or `parentRef`), not a transaction id.
 > If a `createTransaction`/`atomCreateTransaction` here returns `HTTP 400` "…is transfer-only",
 > the account's account-name is flagged `transferOnly` — use `createTransfer` instead (see
 > "Transfer-only categories" under Account names).
+>
+> If any posting tool returns `HTTP 409` `ledger.servedByNewApi` / `ledger.mixedBackends`, the
+> account is served by the new API (2.0) — do not retry; tell the user (see "Accounts served by
+> the new API" under Account names).
 
 ---
 
@@ -661,6 +695,7 @@ filterActors(formId=42, accountNameId="<aname>", currencyId=1, amountFrom=10000)
 - Transfers use **`from`/`to` arrays of legs** `{accountId, amount}` — not `fromAccountId`/`toAccountId`.
 - `setAccountAmount` sets a fixed balance (correction); `createTransaction` moves it with history. Prefer transactions when audit history matters.
 - `atomCreateTransaction` for entries that must balance (double-entry).
+- **`ledgerBackend: "simapi"`** on an account = served by the new API (2.0): reads work, postings here get `409 ledger.servedByNewApi` (or `ledger.mixedBackends`). Never retry — tell the user the account is served by the new API, where the posting is made.
 - `getAccountTransactions` requires **both** `limit` and `offset`; `getTransactions` requires `currencyId` + `nameId`.
 - **Counters API** = Scylla tallies, no history (analytics/anti-fraud); distinct from `counter`-type accounts.
 - **Tags & triggers are actors** (system forms `Tags` / `AccountTriggers`) linked to accounts via `saveAccountActors` — which **replaces** the linked set, so always scope it with `formId` and resend the full list when adding. Read them back with `getAccounts(withTags=true / withTriggers=true)`; data triggers bind to a data field via `saveDataFieldActorsByActor/Form`.

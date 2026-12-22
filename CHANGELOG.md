@@ -20,6 +20,14 @@
   from control-cdu-doc.
 
 ### Changed
+- Ledger routing by account name (pong-server 5.196.0): account and account-name reads carry
+  `ledgerBackend` (`legacy` | `simapi`) and `ledgerBackendSince`; postings (`createTransaction`,
+  `finalizeTransaction`, `atomCreateTransaction`, `createTransfer`, `createTransferTwoStep`,
+  `setAccountAmount`, and `createAccount` / `updateAccount` when they set or change limits) on a name
+  the new API (2.0) serves answer `409 ledger.servedByNewApi`, legs on both APIs
+  `409 ledger.mixedBackends`. Tool summaries, `simulator-finance` and the accounts /
+  transactions / transfers docs teach the agent to tell the user instead of retrying, and the API
+  client adds a "do not retry" hint to those two refusals. No new tools.
 - Chat skills and `chats.md` document the pong-server direct-chat rule (CE-16382): the two people of a p2p
   chat are the owner and whoever has `view`; `updateActor` on a p2p chat is refused with 403 when it changes
   `data.chatType` away from p2p (or into p2p with more than two people); a share that would add a third person
