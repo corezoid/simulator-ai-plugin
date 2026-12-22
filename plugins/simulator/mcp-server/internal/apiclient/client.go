@@ -389,9 +389,10 @@ func (c *Client) apiError(status int, body string) *APIError {
 
 // Ledger refusals of the legacy API (pong-server): every account name is
 // posted by exactly one backend, and a posting (transaction, atom, transfer,
-// fixed balance) on a name the new API (sim-api, /api/2.0/rpc) serves is
-// answered 409 with one of these errorCodes. pong never forwards it, so a
-// retry through this plugin can only fail the same way.
+// fixed balance, a limit set on create or changed on update) on a name the
+// new API (sim-api, /api/2.0/rpc) serves is answered 409 with one of these
+// errorCodes. pong never forwards it, so a retry through this plugin can only
+// fail the same way.
 const (
 	ledgerServedByNewAPI = "ledger.servedByNewApi"
 	ledgerMixedBackends  = "ledger.mixedBackends"
@@ -412,10 +413,15 @@ func ledgerRefusalHint(status int, body string) string {
 	switch b.ErrorCode {
 	case ledgerServedByNewAPI:
 		return "not retryable here: this account is served by the new API (2.0); " +
-			"postings to it are made there (the new interface), not through this plugin — tell the user, do not retry"
+			"postings to it (transactions, transfers, fixed balances, limits) are made there (the new interface), not through this plugin — " +
+			"tell the user, do not retry (an account create/update refused this way goes through without minLimit/maxLimit)"
 	case ledgerMixedBackends:
+		// pong's message suggests posting each backend's legs through that
+		// backend; this plugin reaches only the legacy one, so a split would
+		// leave a one-sided posting.
 		return "not retryable here: the accounts of this posting are served by different APIs (legacy and 2.0); " +
-			"one posting cannot span both — tell the user, do not retry or split it without asking"
+			"one posting cannot span both and this plugin reaches only the legacy API — tell the user, " +
+			"do not retry, split or reroute it (ignore the message's advice to post each backend's accounts separately)"
 	}
 	return ""
 }

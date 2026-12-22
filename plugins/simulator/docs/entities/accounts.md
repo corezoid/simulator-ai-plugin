@@ -171,8 +171,10 @@ returns:
 | `ledgerBackendSince` | ms \| null | When the effective backend last changed (the name's or the workspace's switch) |
 
 A posting through this API — transaction, atomic transaction, 2-step finalize, transfer,
-2-step transfer, fixed balance (`setAccountAmount`) — on such an account is refused before
-anything is written:
+2-step transfer, fixed balance (`setAccountAmount`), and a limit (creating accounts with a non-zero
+`minLimit`/`maxLimit`, one by one or as a group, or an update that changes either) — on such an
+account is refused before anything is written (an account create/update without the limit fields
+goes through):
 
 ```
 409 {"statusCode":409,"errorCode":"ledger.servedByNewApi","accountId":"…","nameId":"…",

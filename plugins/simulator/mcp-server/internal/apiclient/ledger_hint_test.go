@@ -30,7 +30,7 @@ func TestLedgerRefusalHint(t *testing.T) {
 			"served by the new API (2.0)"},
 		{"mixed backends", 409,
 			`{"statusCode":409,"errorCode":"ledger.mixedBackends","names":[{"id":"n1","backend":"legacy"},{"id":"n2","backend":"simapi"}]}`,
-			"different APIs"},
+			"do not retry, split or reroute"},
 		{"other 409", 409, `{"statusCode":409,"message":"Account is locked"}`, ""},
 		{"not json", 409, `conflict`, ""},
 		{"same code, other status", 400, `{"errorCode":"ledger.servedByNewApi"}`, ""},

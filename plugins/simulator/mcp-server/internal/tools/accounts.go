@@ -24,11 +24,15 @@ var counterTypes = []string{"amount", "counter", "systemCounter", "uniqCounter"}
 // HTTP 409 and is never forwarded, so retrying cannot help.
 const (
 	ledgerReadNote = " Each account / account-name row also carries `ledgerBackend`: \"legacy\" = postings go through these tools; " +
-		"\"simapi\" = served by the new API (2.0) — balances read normally, but transactions/transfers/setAccountAmount here are refused (409). " +
+		"\"simapi\" = served by the new API (2.0) — balances read normally, but transactions/transfers/setAccountAmount and limit changes here are refused (409). " +
 		"`ledgerBackendSince` = when it last changed (ms; null if never)."
 	ledgerPostingNote = " Refused with HTTP 409 `ledger.servedByNewApi` when an account's name is served by the new API (2.0) " +
 		"(read field `ledgerBackend`=\"simapi\"), or `ledger.mixedBackends` when the accounts involved are served by different APIs. " +
 		"NOT retryable here: tell the user the account is served by the new API (2.0), where postings to it are made — do not retry, split or reroute it."
+	// A limit is posted too (minLimitChanged / maxLimitChanged).
+	ledgerLimitNote = " On an account name served by the new API (2.0) (read field `ledgerBackend`=\"simapi\") a limit is a posting: " +
+		"setting a non-zero `minLimit`/`maxLimit` on create, or changing either on update, is refused with HTTP 409 `ledger.servedByNewApi` before anything is written. " +
+		"The same call without the limit fields goes through; the limits themselves are set in the new interface (2.0) — tell the user, do not retry with them."
 )
 
 // accountOps — accounts on actors, plus the workspace-level currency and
@@ -36,7 +40,8 @@ const (
 var accountOps = []Operation{
 	{
 		Name: "createAccount", Method: "POST", Path: "/accounts/{actorId}",
-		Summary: "Attach an account to an actor. Identified by (nameId, currencyId, accountType). Use counterType=counter/uniqCounter for a fast Scylla-backed metric (mileage, counts); leave it amount for a normal balance account.",
+		Summary: "Attach an account to an actor. Identified by (nameId, currencyId, accountType). Use counterType=counter/uniqCounter for a fast Scylla-backed metric (mileage, counts); leave it amount for a normal balance account." +
+			ledgerLimitNote,
 		Params: []Param{
 			{Name: "actorId", In: InPath, Type: "string", Required: true, Desc: "Actor UUID the account belongs to."},
 			{Name: "nameId", In: InBody, Type: "string", Required: true, Desc: "Account name id (see getAccountNames / createAccountName)."},
@@ -96,7 +101,7 @@ var accountOps = []Operation{
 	},
 	{
 		Name: "updateAccount", Method: "PUT", Path: "/accounts/{actorId}/{currencyId}/{nameId}/{accountType}",
-		Summary: "Update an account's settings (limits, tree calculation, searchability).",
+		Summary: "Update an account's settings (limits, tree calculation, searchability)." + ledgerLimitNote,
 		Params: []Param{
 			{Name: "actorId", In: InPath, Type: "string", Required: true, Desc: "Actor UUID."},
 			{Name: "currencyId", In: InPath, Type: "number", Required: true, Desc: "Currency id."},
@@ -219,7 +224,8 @@ var accountOps = []Operation{
 	},
 	{
 		Name: "getChildAccounts", Method: "GET", Path: "/accounts/children/{actorId}",
-		Summary: "List the matching accounts on the child actors of an actor (for one account name + currency)." + ledgerReadNote,
+		Summary: "List the matching accounts on the child actors of an actor (for one account name + currency). " +
+			"The child rows do NOT carry `ledgerBackend` — they all share the one `nameId`: read whether the new API (2.0) serves it with getBalance on one actor or getAccountNames / searchAccountNames.",
 		Params: []Param{
 			{Name: "actorId", In: InPath, Type: "string", Required: true, Desc: "Parent actor UUID."},
 			{Name: "nameId", In: InQuery, Type: "string", Required: true, Desc: "Account name id to look up on each child."},

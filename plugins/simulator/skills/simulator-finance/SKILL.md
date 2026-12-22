@@ -189,15 +189,18 @@ leave it unchanged. The flag is returned on every account-name read.
 
 Every account **name** is posted by exactly one backend: this API (the one these tools call) or
 the new API (sim-api, 2.0). Every account and account-name read (`getAccounts`, `getAccount`,
-`getBalance`, `getChildAccounts`, `getAccountNames`, `searchAccountNames`) returns
-**`ledgerBackend`** next to `transferOnly`:
+`getBalance`, `getAccountNames`, `searchAccountNames`) returns **`ledgerBackend`** next to
+`transferOnly` (not `getChildAccounts`: its child rows carry neither — they share one `nameId`, so
+read that name's backend with one of the tools above):
 
 - `"legacy"` — postings go through these tools as usual;
 - `"simapi"` — the new API (2.0) serves this name. Balances and history still read normally
   here, but **every posting through these tools is refused** — `createTransaction`,
   `finalizeTransaction`, `atomCreateTransaction`, `createTransfer`, `createTransferTwoStep`,
   `setAccountAmount` — with `HTTP 409` `errorCode: "ledger.servedByNewApi"` (with `accountId`,
-  `nameId`). When the legs of one posting are served by different APIs the answer is
+  `nameId`). A limit is a posting too: `createAccount` with a non-zero `minLimit`/`maxLimit` and
+  `updateAccount` that changes either are refused the same way before anything is written — the
+  same call without the limit fields goes through, and the limits are set in the new interface. When the legs of one posting are served by different APIs the answer is
   `409 ledger.mixedBackends` (with `names: [{id, backend}]`). In a workspace whose whole ledger
   moved to the new API every posting is refused this way, system accounts included.
 
