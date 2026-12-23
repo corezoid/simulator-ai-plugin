@@ -33,6 +33,7 @@ type accessEntry struct {
 	Ms      int64  `json:"ms"`
 	Caller  string `json:"caller,omitempty"`
 	Client  string `json:"client,omitempty"`
+	Token   string `json:"token,omitempty"` // issuer verdict: valid, invalid, unknown
 
 	mu sync.Mutex
 }
@@ -124,6 +125,15 @@ func accessLog(route string, next http.Handler) http.Handler {
 		line, _ := json.Marshal(e)
 		log.Printf("access %s", line)
 	})
+}
+
+// accessTokenVerdict records what the authorization server said of the token.
+func accessTokenVerdict(ctx context.Context, verdict tokenVerdict) {
+	if e, ok := ctx.Value(accessKey{}).(*accessEntry); ok {
+		e.mu.Lock()
+		e.Token = string(verdict)
+		e.mu.Unlock()
+	}
 }
 
 // accessToolMiddleware records whether the tool call failed; the HTTP status
