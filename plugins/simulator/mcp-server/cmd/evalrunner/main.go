@@ -324,7 +324,7 @@ var dryFixtures = map[string]string{
 	"getAccountNames":       `{"data":[{"id":"aaaaaaaa-0000-0000-0000-000000000001","name":"Maintenance"}]}`,
 	"getCurrencies":         `{"data":[{"id":1,"name":"USD","symbol":"$"},{"id":2,"name":"Km"}]}`,
 	"getAccounts":           `{"data":[{"id":"acc-1","nameId":"aaaaaaaa-0000-0000-0000-000000000001","currencyId":1,"amount":1500}]}`,
-	"getBalance":            `{"data":{"id":"acc-1","amount":1500}}`,
+	"getBalance":            `{"data":[{"id":"acc-1","accountType":"fact","incomeType":"debit","amount":1500},{"id":"acc-2","accountType":"fact","incomeType":"credit","amount":-300}]}`,
 	"getEdgeTypes":          `{"data":[{"id":1,"name":"hierarchy"},{"id":2,"name":"link"}]}`,
 	"getEdge":               `{"data":{"id":"eeeeeeee-0000-0000-0000-000000000001","source":"11111111-1111-1111-1111-111111111111","target":"22222222-2222-2222-2222-222222222222","edgeTypeId":1,"name":"link"}}`,
 	"existLink":             `{"data":[{"id":"eeeeeeee-0000-0000-0000-000000000001","source":"11111111-1111-1111-1111-111111111111","target":"22222222-2222-2222-2222-222222222222","edgeTypeId":1}]}`,

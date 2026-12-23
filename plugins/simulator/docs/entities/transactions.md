@@ -66,6 +66,11 @@ The API provides endpoints for:
 
 All API requests require appropriate OAuth2 scopes (`control.events:accounts.readonly` for read operations and `control.events:accounts.management` for write operations).
 
+Creating a transaction (single, atomic, or a 2-step finalize) on an account whose name the new
+API (2.0) serves — read field `ledgerBackend` = `simapi` — is refused with HTTP 409
+`ledger.servedByNewApi` (legs on both APIs: `ledger.mixedBackends`). It is not retryable here; see
+[Accounts served by the new API](accounts.md#accounts-served-by-the-new-api-ledgerbackend).
+
 ## Database Structure
 
 Transactions are stored in a partitioned table for performance optimization:

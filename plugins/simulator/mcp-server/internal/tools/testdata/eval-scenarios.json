@@ -397,6 +397,22 @@
     ]
   },
   {
+    "name": "Read one account balance for a period",
+    "prompt": "What was the turnover of the USD maintenance account (currency id 1, account name id aaaaaaaa-0000-0000-0000-000000000001) on actor 11111111-1111-1111-1111-111111111111 from 2026-03-01T00:00:00Z to 2026-06-30T23:59:59Z?",
+    "tools": [
+      "getBalance"
+    ],
+    "argChecks": [
+      {
+        "tool": "getBalance",
+        "mustContain": [
+          "1772323200000",
+          "1782863999000"
+        ]
+      }
+    ]
+  },
+  {
     "name": "Read transaction history",
     "prompt": "Using getTransactions, list the transactions on actor 11111111-1111-1111-1111-111111111111 for currency 1, account name aaaaaaaa-0000-0000-0000-000000000001.",
     "tools": [

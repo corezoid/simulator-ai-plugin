@@ -652,7 +652,7 @@
         "tags": [
           "Download"
         ],
-        "description": "Fetch a permitted URL with an attachments.readonly API key.",
+        "description": "Fetch a permitted URL with an attachments.readonly API key. The upstream fetch is limited to 30 s and 50 MiB by default (imageProxy.timeout / maxContentLength); a slower or larger response answers 400.",
         "parameters": [
           {
             "schema": {
@@ -690,7 +690,7 @@
                       "type": "string"
                     },
                     "errorCode": {
-                      "description": "URL not allowed or upstream fetch failed.",
+                      "description": "URL not allowed (blocked address, or a host outside the allowlist in allowlistOnly mode), or the upstream fetch failed, timed out or exceeded the size limit.",
                       "type": "string"
                     }
                   },
@@ -5928,6 +5928,24 @@
           },
           {
             "schema": {
+              "type": "integer",
+              "maximum": 2147483647000
+            },
+            "in": "query",
+            "name": "from",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "maximum": 2147483647000
+            },
+            "in": "query",
+            "name": "to",
+            "required": false
+          },
+          {
+            "schema": {
               "type": "boolean"
             },
             "in": "query",
@@ -7236,6 +7254,24 @@
           },
           {
             "schema": {
+              "type": "integer",
+              "maximum": 2147483647000
+            },
+            "in": "query",
+            "name": "from",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "maximum": 2147483647000
+            },
+            "in": "query",
+            "name": "to",
+            "required": false
+          },
+          {
+            "schema": {
               "type": "boolean"
             },
             "in": "query",
@@ -7249,6 +7285,15 @@
             "in": "query",
             "name": "filter",
             "required": false
+          },
+          {
+            "schema": {
+              "type": "boolean"
+            },
+            "in": "query",
+            "name": "highPrecision",
+            "required": false,
+            "description": "Return transaction sums with high precision"
           },
           {
             "schema": {

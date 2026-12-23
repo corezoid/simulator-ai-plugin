@@ -5,7 +5,7 @@ package tools
 var transactionOps = []Operation{
 	{
 		Name: "createTransaction", Method: "POST", Path: "/transactions/{accountId}",
-		Summary: "Record a transaction on an account. Pass a stable `ref` to make it idempotent (safe to retry).",
+		Summary: "Record a transaction on an account. Pass a stable `ref` to make it idempotent (safe to retry)." + ledgerPostingNote,
 		Params: []Param{
 			{Name: "accountId", In: InPath, Type: "string", Required: true, Desc: "Target account id."},
 			{Name: "amount", In: InBody, Type: "number", Desc: "Signed amount in the account's currency, as the real value (e.g. 500 means 500 USD). Stored as a decimal — do NOT scale by the currency precision/10^decimals; precision only controls display rounding."},
@@ -20,7 +20,7 @@ var transactionOps = []Operation{
 	},
 	{
 		Name: "finalizeTransaction", Method: "POST", Path: "/transactions/{accountId}/{type}",
-		Summary: "Finalize a 2-step transaction (complete or cancel a previously authorized hold).",
+		Summary: "Finalize a 2-step transaction (complete or cancel a previously authorized hold)." + ledgerPostingNote,
 		Params: []Param{
 			{Name: "accountId", In: InPath, Type: "string", Required: true, Desc: "Target account id."},
 			{Name: "type", In: InPath, Type: "string", Required: true, Desc: "Finalization type (e.g. completed / canceled)."},
@@ -46,7 +46,7 @@ var transactionOps = []Operation{
 	},
 	{
 		Name: "createTransfer", Method: "POST", Path: "/transfers/{accId}",
-		Summary: "Atomically move value between accounts. `from`/`to` are arrays of {accountId, amount, ...} legs. Pass `ref` for idempotency.",
+		Summary: "Atomically move value between accounts. `from`/`to` are arrays of {accountId, amount, ...} legs. Pass `ref` for idempotency." + ledgerPostingNote,
 		Params: []Param{
 			{Name: "accId", In: InPath, Type: "string", Required: true, Desc: "Workspace id. Defaults to the configured workspace if omitted."},
 			{Name: "from", In: InBody, Type: "array", Desc: "Debit legs: array of {accountId, amount, ...} (0-20)."},
@@ -67,7 +67,7 @@ var transactionOps = []Operation{
 	},
 	{
 		Name: "atomCreateTransaction", Method: "POST", Path: "/transactions/atom/{accId}",
-		Summary: "Create several transactions atomically (all succeed or all fail) across accounts in the workspace.",
+		Summary: "Create several transactions atomically (all succeed or all fail) across accounts in the workspace." + ledgerPostingNote,
 		Params: []Param{
 			{Name: "accId", In: InPath, Type: "string", Required: true, Desc: "Workspace id. Defaults to the configured workspace if omitted."},
 			{Name: "items", In: InBodyRoot, Type: "array", Required: true, Desc: "Array (1-20) of " +
@@ -96,7 +96,7 @@ var transactionOps = []Operation{
 	},
 	{
 		Name: "createTransferTwoStep", Method: "POST", Path: "/transfers/{accId}/{type}",
-		Summary: "Two-step transfer: type=authorized places a hold, then type=completed / canceled finalizes it (declined/reversed also available). Mirrors finalizeTransaction for transfers.",
+		Summary: "Two-step transfer: type=authorized places a hold, then type=completed / canceled finalizes it (declined/reversed also available). Mirrors finalizeTransaction for transfers." + ledgerPostingNote,
 		Params: []Param{
 			{Name: "accId", In: InPath, Type: "string", Required: true, Desc: "Workspace id. Defaults to the configured workspace if omitted."},
 			{Name: "type", In: InPath, Type: "string", Required: true, Desc: "Step type: authorized | completed | canceled | declined | reversed."},

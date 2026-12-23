@@ -48,6 +48,11 @@ The API provides endpoints for:
 
 All API requests require appropriate OAuth2 scopes (`control.events:accounts.readonly` for read operations and `control.events:accounts.management` for write operations).
 
+A transfer (immediate or 2-step) whose accounts the new API (2.0) serves — read field
+`ledgerBackend` = `simapi` — is refused with HTTP 409 `ledger.servedByNewApi`; one whose legs are
+served by different APIs, with `ledger.mixedBackends`. Neither is retryable here; see
+[Accounts served by the new API](accounts.md#accounts-served-by-the-new-api-ledgerbackend).
+
 ## Database Structure
 
 Transfers are stored in a partitioned table for performance optimization:

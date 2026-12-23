@@ -17,12 +17,31 @@ var accountTypes = []string{"fact", "plan", "min", "max", "avg"}
 // history-less tally (see the counters API). Default amount.
 var counterTypes = []string{"amount", "counter", "systemCounter", "uniqCounter"}
 
+// Ledger routing (pong-server): every account NAME is posted by exactly one
+// backend — this legacy API or the new API (sim-api, 2.0). Reads say which
+// (`ledgerBackend`, already effective: the workspace ledger mode applied);
+// a posting through these tools on a name the new API serves is refused with
+// HTTP 409 and is never forwarded, so retrying cannot help.
+const (
+	ledgerReadNote = " Each account / account-name row also carries `ledgerBackend`: \"legacy\" = postings go through these tools; " +
+		"\"simapi\" = served by the new API (2.0) — balances read normally, but transactions/transfers/setAccountAmount and limit changes here are refused (409). " +
+		"`ledgerBackendSince` = when it last changed (ms; null if never)."
+	ledgerPostingNote = " Refused with HTTP 409 `ledger.servedByNewApi` when an account's name is served by the new API (2.0) " +
+		"(read field `ledgerBackend`=\"simapi\"), or `ledger.mixedBackends` when the accounts involved are served by different APIs. " +
+		"NOT retryable here: tell the user the account is served by the new API (2.0), where postings to it are made — do not retry, split or reroute it."
+	// A limit is posted too (minLimitChanged / maxLimitChanged).
+	ledgerLimitNote = " On an account name served by the new API (2.0) (read field `ledgerBackend`=\"simapi\") a limit is a posting: " +
+		"setting a non-zero `minLimit`/`maxLimit` on create, or changing either on update, is refused with HTTP 409 `ledger.servedByNewApi` before anything is written. " +
+		"The same call without the limit fields goes through; the limits themselves are set in the new interface (2.0) — tell the user, do not retry with them."
+)
+
 // accountOps — accounts on actors, plus the workspace-level currency and
 // account-name reference data they depend on.
 var accountOps = []Operation{
 	{
 		Name: "createAccount", Method: "POST", Path: "/accounts/{actorId}",
-		Summary: "Attach an account to an actor. Identified by (nameId, currencyId, accountType). Use counterType=counter/uniqCounter for a fast Scylla-backed metric (mileage, counts); leave it amount for a normal balance account.",
+		Summary: "Attach an account to an actor. Identified by (nameId, currencyId, accountType). Use counterType=counter/uniqCounter for a fast Scylla-backed metric (mileage, counts); leave it amount for a normal balance account." +
+			ledgerLimitNote,
 		Params: []Param{
 			{Name: "actorId", In: InPath, Type: "string", Required: true, Desc: "Actor UUID the account belongs to."},
 			{Name: "nameId", In: InBody, Type: "string", Required: true, Desc: "Account name id (see getAccountNames / createAccountName)."},
@@ -40,7 +59,8 @@ var accountOps = []Operation{
 		Name: "getAccounts", Method: "GET", Path: "/accounts/{actorId}",
 		Summary: "List the accounts on an actor with their balances. Pass `from`/`to` to get each account's turnover/balance over that period (the account's movements summed within the window) — this is the account turnover for the period. The returned `amount` is the real balance value as a decimal (e.g. 1600 = 1600 USD); the currency `precision` only controls display rounding — do NOT divide by 10^precision. " +
 			"PAGINATION: the backend's default page is ~30 rows and the response carries NO has-more marker, so accounts created last (usually the ones you are looking for) silently fall off the first page — this tool therefore requests limit=100 (the backend max) when you don't pass `limit` yourself. If an actor may hold more than 100 accounts, page with `offset` until a short page. Note `total:true` counts only fact-type accounts. " +
-			"An account you KNOW exists (createAccount succeeded / \"already exist\") but that never appears in any page means you lack access to its (nameId, currencyId) PAIR — see createAccountPair.",
+			"An account you KNOW exists (createAccount succeeded / \"already exist\") but that never appears in any page means you lack access to its (nameId, currencyId) PAIR — see createAccountPair." +
+			ledgerReadNote,
 		Resolve: defaultAccountsLimit,
 		Params: []Param{
 			{Name: "actorId", In: InPath, Type: "string", Required: true, Desc: "Actor UUID."},
@@ -65,17 +85,23 @@ var accountOps = []Operation{
 	},
 	{
 		Name: "getBalance", Method: "GET", Path: "/accounts/{actorId}/{currencyId}/{nameId}",
-		Summary: "Get the current balance of one account on an actor. The returned `amount` is the real value as a decimal; the currency `precision` only controls display rounding, it is not a scaling factor.",
+		Summary: "Get the accounts of one account name + currency on an actor: a LIST with one row per account type × direction (at least fact-debit and fact-credit, plus plan/min/max/avg rows where they exist) — narrow it with `accountType`/`incomeType`. Each row holds the all-time balance by default, or that row's turnover for a period when `from`/`to` are given (per row, the same amounts as getAccount for that account and period). The returned `amount` is the real value as a decimal; the currency `precision` only controls display rounding, it is not a scaling factor." +
+			ledgerReadNote,
 		Params: []Param{
 			{Name: "actorId", In: InPath, Type: "string", Required: true, Desc: "Actor UUID."},
 			{Name: "currencyId", In: InPath, Type: "number", Required: true, Desc: "Currency id."},
 			{Name: "nameId", In: InPath, Type: "string", Required: true, Desc: "Account name id."},
+			{Name: "accountType", In: InQuery, Type: "string", Enum: accountTypes, Desc: "Only this value type (usually \"fact\"); all types when omitted."},
+			{Name: "incomeType", In: InQuery, Type: "string", Enum: []string{"debit", "credit"}, Desc: "Restrict the (period) turnover to one direction (debit = outgoing, credit = incoming); both rows when omitted."},
+			{Name: "from", In: InQuery, Type: "number", Desc: "Period start, unixtime in MILLISECONDS (turns the balance into the period turnover)."},
+			{Name: "to", In: InQuery, Type: "number", Desc: "Period end, unixtime in MILLISECONDS (defaults to now). Pass BOTH from and to: with `to` alone `from` defaults to 2023-01-01 00:00 UTC+2, so the result is NOT the all-time balance as of `to`."},
+			{Name: "highPrecision", In: InQuery, Type: "boolean", Desc: "Return sums with high precision. Only applies with from/to (ignored otherwise); the period is then summed by transaction creation time, not originalDate, so backdated transactions can give different amounts."},
 			fieldFilterParam("amount,availableAmount,holdAmount,currencyName,accountName"),
 		},
 	},
 	{
 		Name: "updateAccount", Method: "PUT", Path: "/accounts/{actorId}/{currencyId}/{nameId}/{accountType}",
-		Summary: "Update an account's settings (limits, tree calculation, searchability).",
+		Summary: "Update an account's settings (limits, tree calculation, searchability)." + ledgerLimitNote,
 		Params: []Param{
 			{Name: "actorId", In: InPath, Type: "string", Required: true, Desc: "Actor UUID."},
 			{Name: "currencyId", In: InPath, Type: "number", Required: true, Desc: "Currency id."},
@@ -131,7 +157,7 @@ var accountOps = []Operation{
 	},
 	{
 		Name: "getAccountNames", Method: "GET", Path: "/account_names/{accId}",
-		Summary: "List account-name categories in the workspace.",
+		Summary: "List account-name categories in the workspace." + ledgerReadNote,
 		Params: []Param{
 			{Name: "accId", In: InPath, Type: "string", Required: true, Desc: "Workspace id. Defaults to the configured workspace if omitted."},
 			{Name: "limit", In: InQuery, Type: "number", Desc: "Page size."},
@@ -151,7 +177,7 @@ var accountOps = []Operation{
 	},
 	{
 		Name: "searchAccountNames", Method: "GET", Path: "/account_names/search/{accId}/{query}",
-		Summary: "Search account-name categories by name in a workspace.",
+		Summary: "Search account-name categories by name in a workspace." + ledgerReadNote,
 		Params: []Param{
 			{Name: "accId", In: InPath, Type: "string", Required: true, Desc: "Workspace id. Defaults to the configured workspace if omitted."},
 			{Name: "query", In: InPath, Type: "string", Required: true, Desc: "Search text (name or fragment)."},
@@ -174,7 +200,8 @@ var accountOps = []Operation{
 	{
 		Name: "getAccount", Method: "GET", Path: "/accounts/single/{accountId}",
 		Summary: "Get one account by its id (balance, settings, optional privileges/turnover). " +
-			"The `amount` is the real balance value as a decimal — do NOT scale by the currency precision.",
+			"The `amount` is the real balance value as a decimal — do NOT scale by the currency precision." +
+			ledgerReadNote,
 		Params: []Param{
 			{Name: "accountId", In: InPath, Type: "string", Required: true, Desc: "Account id."},
 			{Name: "from", In: InQuery, Type: "number", Desc: "Period start, unixtime in MILLISECONDS (turns the balance into the period turnover)."},
@@ -188,7 +215,8 @@ var accountOps = []Operation{
 	{
 		Name: "setAccountAmount", Method: "PUT", Path: "/accounts/amount/{accountId}",
 		Summary: "Set an account's balance to a fixed value (a correction/override, not a transaction). " +
-			"Pass the real value as a decimal — not scaled by the currency precision. Irreversible adjustment — confirm first.",
+			"Pass the real value as a decimal — not scaled by the currency precision. Irreversible adjustment — confirm first." +
+			ledgerPostingNote,
 		Params: []Param{
 			{Name: "accountId", In: InPath, Type: "string", Required: true, Desc: "Account id."},
 			{Name: "amount", In: InBody, Type: "number", Required: true, Desc: "The new fixed balance, as the real value in the account's currency."},
@@ -196,7 +224,8 @@ var accountOps = []Operation{
 	},
 	{
 		Name: "getChildAccounts", Method: "GET", Path: "/accounts/children/{actorId}",
-		Summary: "List the matching accounts on the child actors of an actor (for one account name + currency).",
+		Summary: "List the matching accounts on the child actors of an actor (for one account name + currency). " +
+			"The child rows do NOT carry `ledgerBackend` — they all share the one `nameId`: read whether the new API (2.0) serves it with getBalance on one actor or getAccountNames / searchAccountNames.",
 		Params: []Param{
 			{Name: "actorId", In: InPath, Type: "string", Required: true, Desc: "Parent actor UUID."},
 			{Name: "nameId", In: InQuery, Type: "string", Required: true, Desc: "Account name id to look up on each child."},

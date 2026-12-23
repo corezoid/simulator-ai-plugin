@@ -22,6 +22,7 @@ Account names define the categories or types of accounts available in a workspac
 | name | Text | Name of the account |
 | is_system | Boolean | Whether this is a system account name |
 | transfer_only | Boolean | When true, accounts using this account name reject plain transactions (single, atomic, standalone 2-step) and can only be moved via a transfer. Default false. Set via `updateAccountName(transferOnly=...)` |
+| ledger_backend | Enum | Which API posts accounts of this name: `legacy` (this API, pong-server) or `simapi` (the new API, sim-api 2.0). Reads return the effective value as `ledgerBackend` (the workspace ledger mode applied) plus `ledgerBackendSince` (ms, null if never switched). Switched by account owners in the new interface, not through this API. See [Accounts served by the new API](#accounts-served-by-the-new-api-ledgerbackend) |
 | abbreviation | String | Short abbreviation for the account name |
 | status | Enum | Status of the account name (active, removed) |
 | created_at | Integer | Unix timestamp of creation time |
@@ -157,6 +158,34 @@ Accounts can have transactions and transfers:
 - **Transfers**: Move funds between accounts
 
 See the [Transactions](transactions.md) and [Transfers](transfers.md) documentation for more details.
+
+### Accounts served by the new API (`ledgerBackend`)
+
+Every account **name** is posted by exactly one backend. Every read that returns `transferOnly`
+for an account or an account name (account lists, account by id, balances, account names) also
+returns:
+
+| Field | Values | Meaning |
+|-------|--------|---------|
+| `ledgerBackend` | `legacy` \| `simapi` | `legacy`: postings go through this API. `simapi`: the new API (sim-api, `/api/2.0/rpc`) serves the name — balances read normally here, but this API refuses postings to it |
+| `ledgerBackendSince` | ms \| null | When the effective backend last changed (the name's or the workspace's switch) |
+
+A posting through this API — transaction, atomic transaction, 2-step finalize, transfer,
+2-step transfer, fixed balance (`setAccountAmount`), and a limit (creating accounts with a non-zero
+`minLimit`/`maxLimit`, one by one or as a group, or an update that changes either) — on such an
+account is refused before anything is written (an account create/update without the limit fields
+goes through):
+
+```
+409 {"statusCode":409,"errorCode":"ledger.servedByNewApi","accountId":"…","nameId":"…",
+     "message":"Account \"…\" is served by the new API: send this posting to sim-api (/api/2.0/rpc, transaction/create / transfer/create)"}
+409 {"statusCode":409,"errorCode":"ledger.mixedBackends","names":[{"id":"…","backend":"legacy"},{"id":"…","backend":"simapi"}],"message":"…"}
+```
+
+`ledger.mixedBackends` means the legs of one posting are served by different APIs. In a workspace
+whose whole ledger is on the new API (ledger mode `simapi`) every posting is refused this way,
+system accounts included. Neither refusal is retryable through this API (pong does not forward
+it): tell the user the account is served by the new API (2.0), where postings to it are made.
 
 ## Hierarchical Balance Calculation
 
