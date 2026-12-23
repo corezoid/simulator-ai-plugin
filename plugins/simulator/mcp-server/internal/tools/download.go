@@ -71,6 +71,9 @@ func readAttachmentHandler(c *apiclient.Client) server.ToolHandlerFunc {
 		if fileName == "" {
 			return mcp.NewToolResultError("[Error] readAttachment: missing required parameter \"fileName\""), nil
 		}
+		if !isStorageName(fileName) {
+			return mcp.NewToolResultError("[Error] readAttachment: \"fileName\" must be a storage name from getAttachments, without empty, \".\" or \"..\" segments"), nil
+		}
 
 		reqPath := "/download/" + encodeFilePath(fileName)
 		raw, err := c.DoRaw(ctx, "GET", reqPath, nil, nil, readAttachmentFetchCap)
@@ -146,6 +149,21 @@ func binaryAttachmentResult(raw apiclient.RawResponse, fileName, display, ct str
 		MIMEType: mime,
 		Blob:     encoded,
 	})
+}
+
+// isStorageName refuses names that would leave the /download/ route: an empty,
+// "." or ".." segment is resolved by the HTTP stack or a proxy on the way, so
+// "../../../x" would read another path of the same origin.
+func isStorageName(fileName string) bool {
+	if strings.ContainsAny(fileName, "\\\x00") {
+		return false
+	}
+	for _, p := range strings.Split(fileName, "/") {
+		if p == "" || p == "." || p == ".." {
+			return false
+		}
+	}
+	return true
 }
 
 // encodeFilePath percent-escapes each path segment of a storage file name while
