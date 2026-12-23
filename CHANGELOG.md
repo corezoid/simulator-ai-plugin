@@ -1,5 +1,11 @@
 # Changelog
 
+## [2.19.0]
+
+### Added
+- accounts served by the new API (CE-16610) (#204)
+- getBalance period from/to, highPrecision and row filters (CE-16580) (#203)
+
 ## [2.18.0]
 
 ### Changed
