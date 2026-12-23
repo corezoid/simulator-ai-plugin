@@ -133,7 +133,7 @@ func NewHandler(s *server.MCPServer, cfg Config) http.Handler {
 	limiter := newTokenLimiter(cfg.MaxConcurrentPerToken)
 	var verifier *tokenVerifier
 	if (cfg.TokenVerify == "observe" || cfg.TokenVerify == "enforce") && cfg.AuthServerURL != "" {
-		verifier = newTokenVerifier(strings.TrimRight(cfg.AuthServerURL, "/")+"/oauth2/userinfo", cfg.TokenVerify == "enforce")
+		verifier = newTokenVerifier(strings.TrimRight(cfg.AuthServerURL, "/")+"/face/api/1/workspaces", cfg.TokenVerify == "enforce")
 	}
 
 	mux := http.NewServeMux()
