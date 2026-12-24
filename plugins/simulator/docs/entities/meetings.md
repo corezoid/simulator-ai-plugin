@@ -21,7 +21,7 @@ createActor(
     "scheduleMeeting": true,
     "startDate": <startUnixSec>,        # required by Events — plain unix SECONDS
     "endDate":   <endUnixSec>,          # required
-    "moderator": <userId>               # optional, a workspace member (select: workspaceMembers)
+    "moderator": [{"type": "workspaceMembers", "title": "<nick>", "value": <saId>}]  # optional; saId, not userId
   })
 ```
 
@@ -32,7 +32,10 @@ createActor(
   == "Events") or pass `formName="Events"`. Never hardcode it.
 - **Participants** are the actor's **access-rule members** (keyed by `userId`), exactly like
   chats/tasks — add them with `saveAccessRules` (not a data field). The creator is owner.
-  `moderator` is a `data` field naming the meeting host (a `userId`).
+  `moderator` is a `data` field naming the meeting hosts by SuperAdmin id (`saId`), not `userId`.
+- To switch the meeting's notifications off for a person or a group, set
+  `data.disableCallbackSoundUsers` to plain `userId` numbers, **not** the `select` shape — see
+  the field table in [`chats.md`](chats.md).
 
 ## Persistent rooms
 
@@ -121,5 +124,5 @@ the actor — not to drive the live session.
 ## Related
 
 - [`chats.md`](chats.md) — the shared `Events`-form field list (startDate/endDate as unix seconds).
-- [`users.md`](users.md) — moderator/participants are `userId`s (share to the user, not the twin).
+- [`users.md`](users.md) — participants are `userId`s (share to the user, not the twin); `moderator` takes the `saId`.
 - The `generatePublicLink` / `getPublicLink` / `revokePublicLink` tools and `buildLink`.
