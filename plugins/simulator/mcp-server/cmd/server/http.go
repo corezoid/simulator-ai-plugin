@@ -15,6 +15,9 @@
 //	                                    account URL; "off" disables it)
 //	SIMULATOR_RESOLVER_ALLOWED_ORIGINS  comma-separated extra origins a resolved
 //	                                    API URL may use (on-prem Simulators)
+//	SIMULATOR_TOKEN_VERIFY              ask the authorization server whether a
+//	                                    token is alive: observe (log only) or
+//	                                    enforce (401); off by default
 //	OPENAI_APPS_CHALLENGE               domain-verification token served at
 //	                                    /.well-known/openai-apps-challenge
 //
@@ -74,6 +77,13 @@ func hostedConfig(info mcpserver.Info, insecure bool) hosted.Config {
 
 		OpenAIAppsChallenge: strings.TrimSpace(os.Getenv("OPENAI_APPS_CHALLENGE")),
 		AccessLog:           !strings.EqualFold(strings.TrimSpace(os.Getenv("SIMULATOR_ACCESS_LOG")), "off"),
+	}
+	switch m := strings.ToLower(strings.TrimSpace(os.Getenv("SIMULATOR_TOKEN_VERIFY"))); m {
+	case "", "off":
+	case "observe", "enforce":
+		cfg.TokenVerify = m
+	default:
+		log.Fatalf("SIMULATOR_TOKEN_VERIFY must be off, observe or enforce, got %q", m)
 	}
 	if v := strings.TrimSpace(os.Getenv("SIMULATOR_MAX_CONCURRENT_PER_TOKEN")); v != "" {
 		n, err := strconv.Atoi(v)
