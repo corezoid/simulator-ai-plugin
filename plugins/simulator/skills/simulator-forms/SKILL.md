@@ -216,8 +216,10 @@ full array back. Renaming a field's `title` is safe; **changing its `id` orphans
 data** in already-created actors.
 
 The backend PUT is a full replace, but the tool carries over every attribute you omit —
-`parentId` (UAT inheritance), `ref`, `color`, `picture`, `description`, `settings`, `tags` —
-from the current form. Pass one only to change it.
+`parentId` (UAT inheritance), `ref`, `color`, `picture`, `pictureObject`, `description`,
+`settings`, `tags`, `valencyRules`, `actorVerification`, `accountsSorting` — from the current
+form. Pass one only to change it. There is no lock: an edit someone else makes to the form
+during the call can be overwritten.
 
 > Updating a form does **not** retroactively change actors already created from it.
 

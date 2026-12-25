@@ -3,35 +3,34 @@ package tools
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"net/url"
 
 	"github.com/corezoid/simulator-ai-plugin/plugins/simulator/mcp-server/internal/apiclient"
 )
 
-// formPreservedFields are the form attributes PUT /forms/{formId} resets to null
-// when absent from the body. updateForm carries them over from the current form.
-var formPreservedFields = []string{"parentId", "ref", "color", "picture", "description", "settings", "tags"}
+// PUT /forms/{formId} replaces the whole form: it rewrites every column and stores
+// the request body as the `form` JSON column, so whatever the body omits is lost.
+// updateForm carries these fields over from the current form. GET /forms/{formId}
+// returns the raw row, hence two places to read them from. Each field must also be
+// a declared updateForm Param: only declared params reach the request body.
+var (
+	// formColumnFields have their own column: read from `data.<field>`.
+	formColumnFields = []string{"parentId", "ref", "color", "picture", "pictureObject", "description"}
+	// formBodyFields live only in the stored body: read from `data.form.<field>`.
+	formBodyFields = []string{"settings", "tags", "valencyRules", "actorVerification", "accountsSorting"}
+)
 
-// preserveFormFields makes updateForm a read-merge-write: PUT /forms/{formId}
-// replaces the whole form, so a call that sends only title/sections would wipe
-// the parent link (UAT inheritance), ref, color, etc. Any preserved field the
-// caller did not pass is copied from the current form; explicit args win.
+// preserveFormFields makes updateForm a read-merge-write: any preserved field the
+// caller did not pass is copied from the current form; explicit args win. There is
+// no optimistic lock, so an edit made between the GET and the PUT is overwritten.
 func preserveFormFields(ctx context.Context, args map[string]any, c *apiclient.Client) error {
-	missing := false
-	for _, k := range formPreservedFields {
-		if _, ok := args[k]; !ok {
-			missing = true
-			break
-		}
-	}
-	if !missing {
-		return nil
-	}
 	id, ok := args["formId"]
 	if !ok {
 		return nil // the path check reports the missing formId
 	}
-	resp, err := c.Do(ctx, "GET", "/forms/"+toString(id), nil, nil)
+	resp, err := c.Do(ctx, "GET", "/forms/"+url.PathEscape(toString(id)), nil, nil)
 	if err != nil {
 		return fmt.Errorf("read current form to preserve its fields: %w", err)
 	}
@@ -41,15 +40,26 @@ func preserveFormFields(ctx context.Context, args map[string]any, c *apiclient.C
 	if err := json.Unmarshal(resp, &out); err != nil {
 		return fmt.Errorf("parse current form: %w", err)
 	}
-	for _, k := range formPreservedFields {
+	if out.Data == nil {
+		return errors.New("read current form to preserve its fields: response has no data")
+	}
+	carryOver(args, out.Data, formColumnFields)
+	stored, _ := out.Data["form"].(map[string]any)
+	carryOver(args, stored, formBodyFields)
+	return nil
+}
+
+// carryOver copies the listed non-null fields from src into args, skipping those
+// the caller already passed.
+func carryOver(args, src map[string]any, fields []string) {
+	for _, k := range fields {
 		if _, ok := args[k]; ok {
 			continue
 		}
-		if v, ok := out.Data[k]; ok && v != nil {
+		if v := src[k]; v != nil {
 			args[k] = v
 		}
 	}
-	return nil
 }
 
 // sectionsDesc documents the form `sections` payload for create/updateForm so the
@@ -119,8 +129,8 @@ var formOps = []Operation{
 	{
 		Name: "updateForm", Method: "PUT", Path: "/forms/{formId}",
 		Summary: "Update a form template (replaces title/sections). The backend PUT is a full replace, so any of " +
-			"parentId / ref / color / picture / description / settings / tags you omit are carried over from the " +
-			"current form — omitting them does NOT clear them (a UAT child keeps its parent).",
+			"parentId / ref / color / picture / pictureObject / description / settings / tags / valencyRules / " +
+			"actorVerification / accountsSorting you omit are carried over from the current form — omitting them does NOT clear them (a UAT child keeps its parent).",
 		Params: []Param{
 			{Name: "formId", In: InPath, Type: "number", Required: true, Desc: "Form id."},
 			{Name: "title", In: InBody, Type: "string", Required: true, Desc: "Form name."},
@@ -128,9 +138,13 @@ var formOps = []Operation{
 			{Name: "description", In: InBody, Type: "string", Desc: "Optional description. Omit to keep the current one."},
 			{Name: "color", In: InBody, Type: "string", Desc: "Hex color. Omit to keep the current one."},
 			{Name: "picture", In: InBody, Type: "string", Desc: "Storage path / URL of the form icon. Omit to keep the current one."},
+			{Name: "pictureObject", In: InBody, Type: "object", Desc: "Form icon object {img, width?, height?}. Omit to keep the current one."},
 			{Name: "ref", In: InBody, Type: "string", Desc: "External reference id. Omit to keep the current one."},
 			{Name: "settings", In: InBody, Type: "object", Desc: "Form settings object. Omit to keep the current one."},
 			{Name: "tags", In: InBody, Type: "array", Desc: "List of tags. Omit to keep the current ones."},
+			{Name: "valencyRules", In: InBody, Type: "object", Desc: "Link constraints between actors (maxParents, maxChildren, allowed/disallowed parent and child forms). Omit to keep the current ones."},
+			{Name: "actorVerification", In: InBody, Type: "object", Desc: "Actor signing rules {rules:[{signers[], conditions[]?}]}. Omit to keep the current ones."},
+			{Name: "accountsSorting", In: InBody, Type: "string", Desc: "Sorting of the actor's accounts. Omit to keep the current one."},
 			{Name: "parentId", In: InBody, Type: "number", Desc: "Parent form id (form tree / UAT inheritance). Omit to keep the current parent."},
 		},
 		Resolve: preserveFormFields,
