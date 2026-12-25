@@ -60,7 +60,7 @@ Its `data` object holds the field values, and the contract is strict:
 | `select` → `forms` | `[{type:"form", title, value:<form id number>}]` | `[{"type":"form","title":"Car","value":42}]` |
 | `select` → `currencies` | `[{type:"currency", title, value:<currency id number>}]` | `[{"type":"currency","title":"done","value":9}]` |
 | `select` → `accountNames` | `[{type:"accountName", title, value:<account-name UUID>}]` | `[{"type":"accountName","title":"Child Actors","value":"d67e90e0-…"}]` |
-| `select` → `workspaceMembers` | `[{type:"workspaceMembers", title, value:<user id number>}]` | `[{"type":"workspaceMembers","title":"Alex Kulo","value":1}]` |
+| `select` → `workspaceMembers` | `[{type:"workspaceMembers", title, value:<user id number>}]`; two Events fields differ, see [`chats.md`](chats.md): `moderator`, `disableCallbackSoundUsers` | `[{"type":"workspaceMembers","title":"Alex Kulo","value":1}]` |
 | `select` → `api`/`corezoidSyncApi` | array of synced option objects (`[]` until synced) | `[]` |
 | `multiSelect` | array `[{title,value}, …]` | `[{"title":"one","value":"…"},{"title":"two","value":"…"}]` |
 | `calendar` | `{startDate,endDate,timeZoneOffset,sendInvite}` (unix **seconds**) | `{"startDate":1780736400,"endDate":1780736400,"timeZoneOffset":-180,"sendInvite":false}` |

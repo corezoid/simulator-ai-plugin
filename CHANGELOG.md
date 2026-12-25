@@ -58,6 +58,12 @@
   `SIMULATOR_MCP_DEV=1`, and a stale hand-built `simulator-mcp` must be rebuilt after a pull.
 - CHANGELOG: the entries of 2.11.0–2.15.0, which stayed under `[Unreleased]`, are moved to their
   versions; a duplicated 2.9.1–2.8.0 block and a second empty `[Unreleased]` are removed.
+- `chats.md` describes the Events field `disableCallbackSoundUsers` as it works since CE-16573 (pong-server and
+  sim-api): the people and groups whose notifications of a scheduled meeting are off, written as plain `userId`
+  numbers of access rules; an entry in the `workspaceMembers` select shape is skipped. The page used to call it a
+  "meeting role". Before CE-16573 the field only silences the sound in the web clients. The meetings and actors
+  pages and skills name the exception, and `moderator` is described as SuperAdmin ids (`saId`), not a bare
+  `userId`. No tool changes.
 
 ## [2.15.0] - 2026-11-11
 

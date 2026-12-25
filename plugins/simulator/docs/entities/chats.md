@@ -32,7 +32,8 @@ Fields (system forms use **semantic field ids**, not `item_<digits>`):
 | `chatType` | select | `""` = plain event / meeting · `"p2p"` = 1:1 chat · `"group"` = group chat |
 | `channel` | edit | Optional channel label |
 | `smartTags` | multiSelect | Smart tags |
-| `moderator`, `disableCallbackSoundUsers` | select (workspaceMembers) | Meeting roles |
+| `moderator` | select (workspaceMembers) | Meeting hosts: `[{"value": <saId>, "title": …, "type": "workspaceMembers"}]`, SuperAdmin ids (`saId`), not `userId` |
+| `disableCallbackSoundUsers` | array of numbers `[<userId>, …]` | People and groups whose notifications of a scheduled meeting (`scheduleMeeting`) are off: the reminder, "meeting started", the auto-call and a call to several people; a call to one person still goes through. Ids are the `userId` of access rules (people and groups), not SuperAdmin ids. A group in the list only stops reaching its members: one who is not listed themselves and also has their own rule, or is in another group with access that is not listed, is still notified. The form declares a `workspaceMembers` select, but do not write that shape: an entry with `"type": "workspaceMembers"` is skipped |
 | `scheduleMeeting`, `isActiveMeeting`, `isPersistentMeeting`, `autoCollapseOnEntry` | check | SIP-meeting flags |
 | `agenda`, `recurrence` | edit (JSON) | Meeting agenda / recurrence rules |
 

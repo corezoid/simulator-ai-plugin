@@ -30,7 +30,9 @@ A **meeting is an actor of the `Events` system form** with **`data.scheduleMeeti
 room name is the actor's `id`, so creating the Events actor creates the meeting.
 
 - **Participants** = the actor's **access-rule members** (`userId`), like chats/tasks — added
-  with `saveAccessRules`, not a data field. `data.moderator` (a `userId`) names the host.
+  with `saveAccessRules`, not a data field. `data.moderator` names the hosts by `saId`, not `userId`.
+- To switch a meeting's notifications off for a person or a group, set
+  `data.disableCallbackSoundUsers` to plain `userId` numbers, not the `select` shape (`chats.md`).
 - `startDate` / `endDate` are **required** and are **plain unix seconds** on Events.
 - The Events form **id is per workspace** — resolve via `getForms`/`formName="Events"`, never
   hardcode.
@@ -46,7 +48,7 @@ Reply to the user in **their own language**.
 
 ```
 # 1 — resolve people (moderator / invitees)
-searchUsers(query="<name>")              # → userId(s)
+searchUsers(query="<name>")              # → id (userId, for invitees) and saId (for moderator)
 
 # 2 — create the meeting (Events actor, scheduleMeeting=true, NO chatType)
 createActor(
@@ -55,7 +57,7 @@ createActor(
   data={ "scheduleMeeting": true,
          "startDate": <startUnixSec>,    # required, plain unix SECONDS
          "endDate":   <endUnixSec>,      # required
-         "moderator": <hostUserId> })    # optional
+         "moderator": [{"type":"workspaceMembers","title":"<nick>","value":<host saId>}] })  # optional
 
 # 3 — invite participants (access-rule members, by userId — creator is owner)
 saveAccessRules(objType="actor", objId="<meetingId>", rules=[
@@ -146,7 +148,7 @@ update the meeting actor.
 
 - **No `chatType`** on a meeting — it would become a chat (see `simulator-chat`).
 - **Invitees are access rules, not data** — `saveAccessRules` with `userId`; don't store them in `data`.
-- **Resolve every `userId` first** (`searchUsers`) — moderator and invitees must be real members.
+- **Resolve every id first** (`searchUsers`) — invitees by `userId`, moderator by `saId`; all must be real members.
 - `startDate`/`endDate` are **required**, **plain unix seconds**.
 - **Confirm before inviting** on the user's behalf — `saveAccessRules` notifies people.
 - Recurrence: `freq` required; the meeting's duration must fit one `interval`.
@@ -167,13 +169,13 @@ update the meeting actor.
 |---|---|
 | `$CLAUDE_PLUGIN_ROOT/docs/entities/meetings.md` | Full meeting model: recurrence schema, agenda, persistent rooms, link variants |
 | `$CLAUDE_PLUGIN_ROOT/docs/entities/chats.md` | Shared Events-form field list (startDate/endDate as unix seconds) |
-| `$CLAUDE_PLUGIN_ROOT/docs/entities/users.md` | moderator/invitees are userIds (share to the user, not the twin) |
+| `$CLAUDE_PLUGIN_ROOT/docs/entities/users.md` | invitees are userIds (share to the user, not the twin); moderator takes the saId |
 
 ## Tips
 
 - A meeting = `createActor(formName="Events", data={scheduleMeeting:true, startDate, endDate})` **without** `chatType`.
 - Recurring → `data.recurrence={freq, interval, …}`; persistent room → `data.isPersistentMeeting=true`.
-- Agenda → `data.agenda=[{id,title,order}]`; moderator → `data.moderator=<userId>`.
+- Agenda → `data.agenda=[{id,title,order}]`; moderator → `data.moderator=[{type:"workspaceMembers",title,value:<saId>}]`.
 - In-app link = `buildLink(entity="actor")` + `?tab=meeting`; public link = `generatePublicLink`.
 - The Events form id is **per workspace** — resolve it (`getForms`/`formName`), never hardcode.
 - Summarize a call → `getTranscription(actorId, orderValue="ASC")` (needs a live/active room; view access).

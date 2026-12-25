@@ -82,7 +82,7 @@ create/update is:
 | `select` → `forms` | `[{"type":"form","title":…,"value":<form id number>}]` |
 | `select` → `currencies` | `[{"type":"currency","title":…,"value":<currency id number>}]` |
 | `select` → `accountNames` | `[{"type":"accountName","title":…,"value":"<account-name UUID>"}]` |
-| `select` → `workspaceMembers` | `[{"type":"workspaceMembers","title":…,"value":<user id number>}]` |
+| `select` → `workspaceMembers` | `[{"type":"workspaceMembers","title":…,"value":<user id number>}]`; two Events fields differ (`docs/entities/chats.md`): `moderator` takes the `saId`, `disableCallbackSoundUsers` plain `userId` numbers |
 | `select` → `api`/`corezoidSyncApi` | array of synced options (`[]` until synced) |
 | `multiSelect` | array — `[{"title":"one","value":"…"},{"title":"two","value":"…"}]` |
 | `calendar` | `{"startDate":…,"endDate":…,"timeZoneOffset":-180,"sendInvite":false}` (unix **seconds**) |
