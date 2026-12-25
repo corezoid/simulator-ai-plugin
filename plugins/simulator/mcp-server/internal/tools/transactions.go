@@ -15,7 +15,7 @@ var transactionOps = []Operation{
 			{Name: "data", In: InBody, Type: "object", Desc: "Optional structured payload."},
 			{Name: "parentRef", In: InBody, Type: "string", Desc: "Reference of a parent transaction."},
 			{Name: "expiration", In: InBody, Type: "number", Desc: "Expiration timestamp for a 2-step hold."},
-			{Name: "noRetry", In: InQuery, Type: "boolean", Desc: "Disable server-side retry."},
+			{Name: "noRetry", In: InQuery, Type: "boolean", Desc: "Wait at most 2 s for an account another posting holds, instead of 5 s. Still busy after the wait: 409 ACCOUNT_LOCKED, nothing written, so the same request can be sent again."},
 		},
 	},
 	{
@@ -54,7 +54,7 @@ var transactionOps = []Operation{
 			{Name: "comment", In: InBody, Type: "string", Desc: "Note."},
 			{Name: "ref", In: InBody, Type: "string", Desc: "Idempotency reference (max 255)."},
 			{Name: "transferId", In: InBody, Type: "string", Desc: "Optional explicit transfer id."},
-			{Name: "noRetry", In: InQuery, Type: "boolean", Desc: "Disable server-side retry."},
+			{Name: "noRetry", In: InQuery, Type: "boolean", Desc: "Wait at most 2 s for an account another posting holds, instead of 5 s. Still busy after the wait: 409 ACCOUNT_LOCKED, nothing written, so the same request can be sent again."},
 		},
 	},
 	{
@@ -73,7 +73,7 @@ var transactionOps = []Operation{
 			{Name: "items", In: InBodyRoot, Type: "array", Required: true, Desc: "Array (1-20) of " +
 				"{accountId:string (required), amount:number (required unless type=completed), type?, comment?, ref?, parentRef?, parentId?, data?, expiration?}. " +
 				"Pass per-leg `ref` for idempotency."},
-			{Name: "noRetry", In: InQuery, Type: "boolean", Desc: "Disable server-side retry."},
+			{Name: "noRetry", In: InQuery, Type: "boolean", Desc: "Wait at most 2 s for an account another posting holds, instead of 5 s. Still busy after the wait: 409 ACCOUNT_LOCKED, nothing written, so the same request can be sent again."},
 		},
 	},
 	{
@@ -106,7 +106,7 @@ var transactionOps = []Operation{
 			{Name: "ref", In: InBody, Type: "string", Desc: "Idempotency reference (max 255)."},
 			{Name: "transferId", In: InBody, Type: "string", Desc: "Transfer id to finalize (for the completing/canceling step)."},
 			{Name: "data", In: InBody, Type: "object", Desc: "Optional structured payload."},
-			{Name: "noRetry", In: InQuery, Type: "boolean", Desc: "Disable server-side retry."},
+			{Name: "noRetry", In: InQuery, Type: "boolean", Desc: "Wait at most 2 s for an account another posting holds, instead of 5 s. Still busy after the wait: 409 ACCOUNT_LOCKED, nothing written, so the same request can be sent again."},
 		},
 	},
 	{
