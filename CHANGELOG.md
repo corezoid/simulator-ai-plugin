@@ -20,6 +20,9 @@
   from control-cdu-doc.
 
 ### Changed
+- `noRetry` of `createTransaction`, `createTransfer`, `atomCreateTransaction` and `createTransferTwoStep` is described as
+  pong-server treats it since CE-16649: the posting waits at most 2 s for a busy account instead of 5 s, then answers
+  `409 ACCOUNT_LOCKED` with nothing written. Before, it failed at the first busy account. No other tool changes.
 - Ledger routing by account name (pong-server 5.196.0): account and account-name reads carry
   `ledgerBackend` (`legacy` | `simapi`) and `ledgerBackendSince`; postings (`createTransaction`,
   `finalizeTransaction`, `atomCreateTransaction`, `createTransfer`, `createTransferTwoStep`,
