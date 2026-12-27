@@ -216,6 +216,7 @@ token is sent as `Simulator <jwt>`; it is ignored entirely when `SIMULATOR_API_S
 | `SIMULATOR_API_SECRET`        | No       | Workspace API key. When set, every request uses `Authorization: Bearer <key>`; it overrides `ACCESS_TOKEN` and saved OAuth credentials, and disables `login` / `set-environment`. Never written to `.env` by the plugin |
 | `ACCESS_TOKEN`                | No       | Static OAuth token, sent as `Simulator <jwt>` — overrides saved OAuth credentials; ignored when `SIMULATOR_API_SECRET` is set |
 | `ACCESS_TOKEN_EXPIRES_AT`     | No       | Token expiry timestamp (RFC 3339) — written automatically after OAuth login |
+| `SIMULATOR_REFRESH_TOKEN`     | No       | Renews the hour-long access token — written automatically after OAuth login, with `SIMULATOR_REFRESH_ACCOUNT_URL` and `SIMULATOR_REFRESH_CLIENT_ID`. A renewed access token is kept in memory, so `ACCESS_TOKEN` in `.env` may look expired |
 | `ACCOUNT_URL`                 | No       | OAuth account (SA) URL — set automatically by `set-environment` (derived from the gateway's public config); overrides the default `https://account.corezoid.com` |
 | `WORKSPACE_ID`                | No       | Default workspace ID (`accId`) — set automatically after `set-workspace`    |
 | `SIMULATOR_PROFILE`           | No       | Environment profile: `local` \| `prod` (default `prod`); also via `--profile` |

@@ -352,9 +352,16 @@ login tool
   ├─ open the browser at <ACCOUNT_URL>/oauth2/authorize?…&state=…&code_challenge=…
   ├─ wait for the redirect (5-min timeout); reject if returned state ≠ sent state
   ├─ exchange the code at /oauth2/token → simulator_token (JWT)
-  ├─ parse the JWT `exp` claim (fallback: conservative 12h window)
-  └─ credentials.go: atomically write ACCESS_TOKEN + ACCESS_TOKEN_EXPIRES_AT to .env (0600)
+  ├─ compute the expiry from the JWT lifetime, `exp` − `iat` (fallback: conservative 12h window)
+  └─ credentials.go: write ACCESS_TOKEN + ACCESS_TOKEN_EXPIRES_AT + SIMULATOR_REFRESH_* to .env (0600)
 ```
+
+Access tokens live about an hour. `auth.LoadFresh`, which both HTTP stacks take their credentials
+from, renews one within 5 minutes of its expiry with `grant_type=refresh_token` at the account
+service that issued it (`SIMULATOR_REFRESH_ACCOUNT_URL`, whatever `ACCOUNT_URL` says by then). The
+renewed token stays in the process: the refresh token does not change, so `.env` is not rewritten
+every hour by each server that shares it. `invalid_grant` means the session has ended and asks for
+`login`; any other failure is reported as retryable, and a token that is still valid keeps working.
 
 `login` reads `ACCOUNT_URL` (written by `set-environment` from the chosen gateway's public
 config) and falls back to the resolved profile's account URL when it is unset.

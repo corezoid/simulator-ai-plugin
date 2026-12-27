@@ -168,12 +168,18 @@ func exchangeCode(tokenURL, clientID, code, codeVerifier, redirectURI string) (*
 	data.Set("code_verifier", codeVerifier)
 	data.Set("redirect_uri", redirectURI)
 
-	return postTokenRequest(tokenURL, data)
+	creds, err := postTokenRequest(tokenURL, data)
+	if err != nil {
+		return nil, err
+	}
+	creds.AccountURL, creds.ClientID = strings.TrimSuffix(tokenURL, "/oauth2/token"), clientID
+	return creds, nil
 }
 
 // tokenResponse is the raw JSON response from the Simulator token endpoint.
 type tokenResponse struct {
 	SimulatorToken string `json:"simulator_token"` // JWT — the actual MCP auth token
+	RefreshToken   string `json:"refresh_token"`
 	Error          string `json:"error"`
 	ErrorDesc      string `json:"error_description"`
 }
@@ -202,6 +208,11 @@ func postTokenRequest(tokenURL string, data url.Values) (*Credentials, error) {
 		return nil, fmt.Errorf("no simulator_token in response: %s", string(body))
 	}
 
+	return tr.credentials(), nil
+}
+
+// credentials returns the tokens of a response received just now.
+func (tr tokenResponse) credentials() *Credentials {
 	// If the token carries no usable exp claim, fall back to a conservative
 	// window rather than "never expires" (see jwtExpiry / IsExpired): that way
 	// a malformed/exp-less token is re-validated periodically instead of being
@@ -210,32 +221,53 @@ func postTokenRequest(tokenURL string, data url.Values) (*Credentials, error) {
 	if expiry.IsZero() {
 		expiry = time.Now().Add(12 * time.Hour)
 	}
-	creds := &Credentials{
-		AccessToken: tr.SimulatorToken,
-		TokenType:   "Simulator",
-		ExpiresAt:   expiry,
+	return &Credentials{
+		AccessToken:  tr.SimulatorToken,
+		TokenType:    TokenTypeSimulator,
+		ExpiresAt:    expiry,
+		RefreshToken: tr.RefreshToken,
 	}
-	return creds, nil
 }
 
-// jwtExpiry extracts the exp claim from a JWT without verifying the signature.
+// jwtExpiry returns when a JWT received just now expires by this machine's clock:
+// now plus the lifetime the token states (exp - iat). Taking exp as is would let a
+// clock that runs behind keep using a token the server already refuses. Without
+// iat it is exp. The signature is not verified.
 // Returns zero time if parsing fails (treated as "no expiry").
 func jwtExpiry(token string) time.Time {
+	claims := parseJWTClaims(token)
+	switch {
+	case claims.Exp == 0:
+		return time.Time{}
+	case claims.Iat > 0:
+		return time.Now().Add(time.Duration(claims.Exp-claims.Iat) * time.Second)
+	default:
+		return time.Unix(claims.Exp, 0)
+	}
+}
+
+type jwtClaims struct {
+	Sub string `json:"sub"`
+	Exp int64  `json:"exp"`
+	Iat int64  `json:"iat"`
+}
+
+// parseJWTClaims reads the claims of a JWT without verifying its signature; they
+// are zero for anything that is not one.
+func parseJWTClaims(token string) jwtClaims {
 	parts := strings.SplitN(token, ".", 3)
 	if len(parts) != 3 {
-		return time.Time{}
+		return jwtClaims{}
 	}
 	payload, err := base64.RawURLEncoding.DecodeString(parts[1])
 	if err != nil {
-		return time.Time{}
+		return jwtClaims{}
 	}
-	var claims struct {
-		Exp int64 `json:"exp"`
+	var claims jwtClaims
+	if err := json.Unmarshal(payload, &claims); err != nil {
+		return jwtClaims{}
 	}
-	if err := json.Unmarshal(payload, &claims); err != nil || claims.Exp == 0 {
-		return time.Time{}
-	}
-	return time.Unix(claims.Exp, 0)
+	return claims
 }
 
 // oauthPageHTML generates a styled HTML page for OAuth2 callback responses.

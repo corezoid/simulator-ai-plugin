@@ -182,7 +182,8 @@ func EnsureAuth(ctx context.Context) *mcp.CallToolResult {
 	// re-read credentials per request) would disagree about whether the user is
 	// authenticated at all.
 	header := ""
-	if creds, _ := auth.Load(); creds != nil && !auth.IsExpired(creds) {
+	creds, err := auth.LoadFresh()
+	if err == nil {
 		header = creds.AuthorizationHeader()
 	}
 	cfgMu.Lock()
@@ -191,8 +192,8 @@ func EnsureAuth(ctx context.Context) *mcp.CallToolResult {
 
 	// Only reachable in OAuth mode: an API key always yields a non-empty header
 	// (a non-blank secret, and a zero ExpiresAt that IsExpired reports as valid).
-	if header == "" {
-		return mcp.NewToolResultError("[Error] not authenticated — run the `login` tool first")
+	if err != nil {
+		return mcp.NewToolResultError("[Error] " + err.Error())
 	}
 	return nil
 }

@@ -9,7 +9,8 @@ import (
 	"time"
 )
 
-// envMu serialises all .env read-modify-write operations. updateEnvFile and
+// envMu serialises all .env read-modify-write operations, and keeps Load from
+// reading the credential variables while they are being replaced. updateEnvFile and
 // removeEnvKey are NOT self-locking (so a caller can hold the lock across
 // several mutations); the exported functions below acquire it.
 var envMu sync.Mutex
@@ -20,6 +21,13 @@ type Credentials struct {
 	AccessToken string    `json:"access_token"`
 	ExpiresAt   time.Time `json:"expires_at"`
 	TokenType   string    `json:"token_type"` // TokenTypeSimulator (OAuth) or TokenTypeBearer (API key)
+
+	// RefreshToken renews AccessToken (see LoadFresh) at the account service
+	// AccountURL, which issued both to the OAuth client ClientID. Empty for an API
+	// key, a token set by hand and a login made before refresh tokens were kept.
+	RefreshToken string `json:"-"`
+	AccountURL   string `json:"-"`
+	ClientID     string `json:"-"`
 }
 
 // AuthorizationHeader returns the value to use for the Authorization header.
@@ -124,6 +132,13 @@ func removeEnvKey(path, key string) error {
 // cmd/server's loadDotEnv at startup, so an external edit needs a restart.
 // Never returns a non-nil error; the signature is kept for callers.
 func Load() (*Credentials, error) {
+	envMu.Lock()
+	defer envMu.Unlock()
+	return load(), nil
+}
+
+// load is Load for callers that hold envMu.
+func load() *Credentials {
 	if secret := APISecret(); secret != "" {
 		// ExpiresAt is deliberately left zero: an API key has no client-visible
 		// lifetime, so IsExpired reports false forever and EnsureAuth never
@@ -131,11 +146,11 @@ func Load() (*Credentials, error) {
 		// and it surfaces that as a 401. Returning here (rather than falling
 		// through) also keeps a stale ACCESS_TOKEN_EXPIRES_AT line left over
 		// from a previous `login` from being applied to the key.
-		return &Credentials{AccessToken: secret, TokenType: TokenTypeBearer}, nil
+		return &Credentials{AccessToken: secret, TokenType: TokenTypeBearer}
 	}
 	token := os.Getenv("ACCESS_TOKEN")
 	if token == "" {
-		return nil, nil
+		return nil
 	}
 	creds := &Credentials{
 		AccessToken: token,
@@ -146,11 +161,14 @@ func Load() (*Credentials, error) {
 			creds.ExpiresAt = t
 		}
 	}
-	return creds, nil
+	creds.RefreshToken = os.Getenv(refreshTokenEnv)
+	creds.AccountURL = os.Getenv(refreshAccountEnv)
+	creds.ClientID = os.Getenv(refreshClientEnv)
+	return creds
 }
 
-// Save writes ACCESS_TOKEN (and optionally ACCESS_TOKEN_EXPIRES_AT)
-// to the .env file in the current working directory, and updates the in-process env vars.
+// Save writes ACCESS_TOKEN (and optionally ACCESS_TOKEN_EXPIRES_AT and the
+// refresh token) to the .env file in the current working directory, and updates the in-process env vars.
 //
 // It refuses in API-key mode: an OAuth token saved there would be dead weight
 // on disk (Load never reaches it) while telling the user they are authenticated
@@ -166,22 +184,52 @@ func Save(creds *Credentials) error {
 	defer envMu.Unlock()
 
 	kv := [][2]string{{"ACCESS_TOKEN", creds.AccessToken}}
-	var expStr string
 	if !creds.ExpiresAt.IsZero() {
-		expStr = creds.ExpiresAt.Format(time.RFC3339)
-		kv = append(kv, [2]string{"ACCESS_TOKEN_EXPIRES_AT", expStr})
+		kv = append(kv, [2]string{"ACCESS_TOKEN_EXPIRES_AT", creds.ExpiresAt.Format(time.RFC3339)})
 	}
-	if err := updateEnvFileMulti(envFilePath(), kv); err != nil {
+	path := envFilePath()
+	if creds.RefreshToken != "" {
+		kv = append(kv,
+			[2]string{refreshTokenEnv, creds.RefreshToken},
+			[2]string{refreshAccountEnv, creds.AccountURL},
+			[2]string{refreshClientEnv, creds.ClientID})
+	} else {
+		// the previous login's refresh token must not renew this one
+		for _, key := range refreshEnvKeys {
+			if err := removeEnvKey(path, key); err != nil {
+				return fmt.Errorf("failed to clear the old refresh token from .env: %w", err)
+			}
+		}
+	}
+	if err := updateEnvFileMulti(path, kv); err != nil {
 		return fmt.Errorf("failed to save token to .env: %w", err)
 	}
-	os.Setenv("ACCESS_TOKEN", creds.AccessToken)
-	if expStr != "" {
-		os.Setenv("ACCESS_TOKEN_EXPIRES_AT", expStr)
-	}
+	setCredentialEnv(creds)
 	return nil
 }
 
-// Delete removes ACCESS_TOKEN and ACCESS_TOKEN_EXPIRES_AT
+// refreshEnvKeys are the .env keys of a refresh token.
+var refreshEnvKeys = []string{refreshTokenEnv, refreshAccountEnv, refreshClientEnv}
+
+// setCredentialEnv makes creds the ones Load returns in this process. Not
+// self-locking — callers hold envMu.
+func setCredentialEnv(creds *Credentials) {
+	os.Setenv("ACCESS_TOKEN", creds.AccessToken)
+	if !creds.ExpiresAt.IsZero() {
+		os.Setenv("ACCESS_TOKEN_EXPIRES_AT", creds.ExpiresAt.Format(time.RFC3339))
+	}
+	if creds.RefreshToken == "" {
+		for _, key := range refreshEnvKeys {
+			os.Unsetenv(key)
+		}
+		return
+	}
+	os.Setenv(refreshTokenEnv, creds.RefreshToken)
+	os.Setenv(refreshAccountEnv, creds.AccountURL)
+	os.Setenv(refreshClientEnv, creds.ClientID)
+}
+
+// Delete removes ACCESS_TOKEN, ACCESS_TOKEN_EXPIRES_AT and the refresh token
 // from the .env file and from the in-process environment.
 //
 // SIMULATOR_API_SECRET is never touched: it is user-managed, and removeEnvKey
@@ -191,14 +239,12 @@ func Delete() error {
 	envMu.Lock()
 	defer envMu.Unlock()
 	path := envFilePath()
-	if err := removeEnvKey(path, "ACCESS_TOKEN"); err != nil {
-		return err
+	for _, key := range append([]string{"ACCESS_TOKEN", "ACCESS_TOKEN_EXPIRES_AT"}, refreshEnvKeys...) {
+		if err := removeEnvKey(path, key); err != nil {
+			return err
+		}
+		os.Unsetenv(key)
 	}
-	if err := removeEnvKey(path, "ACCESS_TOKEN_EXPIRES_AT"); err != nil {
-		return err
-	}
-	os.Unsetenv("ACCESS_TOKEN")
-	os.Unsetenv("ACCESS_TOKEN_EXPIRES_AT")
 	return nil
 }
 

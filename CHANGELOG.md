@@ -14,6 +14,11 @@
   that a page sends one `/send` at a time.
 
 ### Fixed
+- The login no longer drops every hour. The account service now issues access tokens that live about an hour, and the
+  plugin ignored the refresh token that comes with them. `login` stores it in `.env` (`SIMULATOR_REFRESH_TOKEN` and the
+  account URL and client it belongs to), and a token about to expire is renewed before the tool call. An unreachable
+  account service is reported as such instead of asking to log in. Log in once after the update: an earlier login has no
+  refresh token stored.
 - `pushSmartForm` rejected page configs that use components and keys added to the renderer since
   June (`extra.ignoreFormValidity` on a button, the `progressBar` class, the `extra` keys of the
   `graph`/`reactions` widgets, `table.extra.showScrollToTop`): the bundled CDU swagger is refreshed

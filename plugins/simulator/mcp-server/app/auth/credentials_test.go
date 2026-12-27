@@ -18,6 +18,9 @@ func isolateEnv(t *testing.T) string {
 	t.Setenv(APISecretEnv, "")
 	t.Setenv("ACCESS_TOKEN", "")
 	t.Setenv("ACCESS_TOKEN_EXPIRES_AT", "")
+	for _, key := range refreshEnvKeys {
+		t.Setenv(key, "")
+	}
 	return dir
 }
 
