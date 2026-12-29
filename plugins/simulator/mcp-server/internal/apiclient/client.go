@@ -285,6 +285,30 @@ func (c *Client) Do(ctx context.Context, method, path string, query url.Values, 
 	return respBody, nil
 }
 
+// DoStream issues a request and hands a 2xx body to read without buffering it,
+// for listings too large to hold in memory. read may stop early. A non-2xx reply
+// yields an *APIError.
+func (c *Client) DoStream(ctx context.Context, method, path string, query url.Values, body any, read func(io.Reader) error) error {
+	req, err := c.buildRequest(ctx, method, path, query, body)
+	if err != nil {
+		return err
+	}
+	resp, err := c.HTTP.Do(req)
+	if err != nil {
+		return fmt.Errorf("request to %s %s failed: %w", method, path, err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		data, err := io.ReadAll(resp.Body)
+		if err != nil {
+			return fmt.Errorf("read response from %s %s: %w", method, path, err)
+		}
+		return c.apiError(resp.StatusCode, string(data))
+	}
+	return read(resp.Body)
+}
+
 // RawResponse is the result of DoRaw: the response body, its Content-Type, and
 // whether the body was cut off at the requested byte limit.
 type RawResponse struct {

@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/corezoid/simulator-ai-plugin/plugins/simulator/mcp-server/internal/apiclient"
 	"github.com/corezoid/simulator-ai-plugin/plugins/simulator/mcp-server/internal/engines/ecore"
 )
 
@@ -114,7 +115,9 @@ func newGraphSyncer(baseURL, authorization, workspaceID string) *GraphSyncer {
 
 // ---- HTTP primitives ----
 
-func (s *GraphSyncer) get(ctx context.Context, apiURL string) ([]byte, error) {
+// open issues a GET and returns the response with its body unread; the caller
+// closes it. An HTTP error status is returned as an error.
+func (s *GraphSyncer) open(ctx context.Context, apiURL string) (*http.Response, error) {
 	req, err := http.NewRequestWithContext(ctx, "GET", apiURL, nil)
 	if err != nil {
 		return nil, err
@@ -124,15 +127,24 @@ func (s *GraphSyncer) get(ctx context.Context, apiURL string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer resp.Body.Close()
-	data, err := io.ReadAll(resp.Body)
+	if resp.StatusCode >= 400 {
+		defer resp.Body.Close()
+		data, err := io.ReadAll(resp.Body)
+		if err != nil {
+			return nil, err
+		}
+		return nil, ecore.HTTPStatusError("GET", apiURL, resp.StatusCode, data)
+	}
+	return resp, nil
+}
+
+func (s *GraphSyncer) get(ctx context.Context, apiURL string) ([]byte, error) {
+	resp, err := s.open(ctx, apiURL)
 	if err != nil {
 		return nil, err
 	}
-	if resp.StatusCode >= 400 {
-		return nil, ecore.HTTPStatusError("GET", apiURL, resp.StatusCode, data)
-	}
-	return data, nil
+	defer resp.Body.Close()
+	return io.ReadAll(resp.Body)
 }
 
 func (s *GraphSyncer) doJSON(ctx context.Context, method, apiURL string, body interface{}) ([]byte, error) {
@@ -373,26 +385,20 @@ func (s *GraphSyncer) fetchHierarchyEdgeTypeID(ctx context.Context) (int, error)
 	}
 
 	u := fmt.Sprintf("%s/edge_types/%s", s.baseURL, ecore.Seg(s.workspaceID))
-	data, err := s.get(ctx, u)
+	resp, err := s.open(ctx, u)
 	if err != nil {
 		return 0, err
 	}
-	var result struct {
-		Data []struct {
-			ID   int    `json:"id"`
-			Name string `json:"name"`
-		} `json:"data"`
-	}
-	if err := json.Unmarshal(data, &result); err != nil {
+	defer resp.Body.Close()
+	id, found, err := apiclient.FindEdgeTypeID(resp.Body, "hierarchy")
+	if err != nil {
 		return 0, fmt.Errorf("failed to parse getEdgeTypes response: %w", err)
 	}
-	for _, et := range result.Data {
-		if et.Name == "hierarchy" {
-			s.cache.mu.Lock()
-			s.cache.edgeTypeID = et.ID
-			s.cache.mu.Unlock()
-			return et.ID, nil
-		}
+	if found {
+		s.cache.mu.Lock()
+		s.cache.edgeTypeID = id
+		s.cache.mu.Unlock()
+		return id, nil
 	}
 	return 0, fmt.Errorf("hierarchy edge type not found")
 }
