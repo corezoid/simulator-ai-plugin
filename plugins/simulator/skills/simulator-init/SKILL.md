@@ -105,5 +105,6 @@ and `set-workspace` afterwards.
 | `ACCOUNT_URL` | Step 0 — Environment selection (derived from public config) |
 | `ACCESS_TOKEN` | Step 1 — OAuth2 authentication |
 | `ACCESS_TOKEN_EXPIRES_AT` | Step 1 — Token expiry |
+| `SIMULATOR_REFRESH_TOKEN`, `SIMULATOR_REFRESH_ACCOUNT_URL`, `SIMULATOR_REFRESH_CLIENT_ID` | Step 1 — Renew the access token automatically; never edit or print |
 | `WORKSPACE_ID` | Step 2 — Workspace selection |
 | `SIMULATOR_API_SECRET` | Set by the **user**, never by these tools — enables API-key mode |

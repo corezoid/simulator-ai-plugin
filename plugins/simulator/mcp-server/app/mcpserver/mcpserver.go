@@ -278,12 +278,9 @@ func errAPIKeyOverInsecureTransport(baseURL string) error {
 }
 
 func defaultAuthHeader() (string, error) {
-	creds, err := auth.Load()
+	creds, err := auth.LoadFresh()
 	if err != nil {
 		return "", err
-	}
-	if creds == nil {
-		return "", errors.New("not authenticated — run the `login` tool first")
 	}
 	return creds.AuthorizationHeader(), nil
 }
