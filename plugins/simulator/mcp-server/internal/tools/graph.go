@@ -2,8 +2,8 @@ package tools
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
+	"io"
 
 	"github.com/corezoid/simulator-ai-plugin/plugins/simulator/mcp-server/internal/apiclient"
 )
@@ -66,23 +66,21 @@ func hierarchyEdgeTypeID(ctx context.Context, c *apiclient.Client) (int, error) 
 	if accID == "" {
 		return 0, fmt.Errorf("resolving the hierarchy edge type needs a workspace — run set-workspace or pass edgeTypeId")
 	}
-	resp, err := c.Do(ctx, "GET", "/edge_types/"+accID, nil, nil)
+	var id int
+	var found bool
+	var parseErr error
+	err := c.DoStream(ctx, "GET", "/edge_types/"+accID, nil, nil, func(r io.Reader) error {
+		id, found, parseErr = apiclient.FindEdgeTypeID(r, "hierarchy")
+		return parseErr
+	})
+	if parseErr != nil {
+		return 0, fmt.Errorf("parse edge types list: %w", parseErr)
+	}
 	if err != nil {
 		return 0, fmt.Errorf("list edge types to resolve hierarchy: %w", err)
 	}
-	var out struct {
-		Data []struct {
-			ID   int    `json:"id"`
-			Name string `json:"name"`
-		} `json:"data"`
-	}
-	if err := json.Unmarshal(resp, &out); err != nil {
-		return 0, fmt.Errorf("parse edge types list: %w", err)
-	}
-	for _, et := range out.Data {
-		if et.Name == "hierarchy" {
-			return et.ID, nil
-		}
+	if found {
+		return id, nil
 	}
 	return 0, fmt.Errorf("hierarchy edge type not found in the active workspace — pass edgeTypeId explicitly")
 }

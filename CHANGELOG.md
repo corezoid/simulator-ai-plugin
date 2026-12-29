@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixed
+- Linking actors (`createLink`, `massLink`, `pushGraphFile`) no longer loads a workspace's whole
+  edge type list into memory to find the hierarchy type.
+
 ### Security
 - bump golang.org/x/net to v0.62.0 (CVE-2023-44487, HTTP/2 Rapid Reset; CISA KEV) — SEC-1916
 
