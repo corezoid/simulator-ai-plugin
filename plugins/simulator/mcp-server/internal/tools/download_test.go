@@ -206,3 +206,14 @@ func TestReadAttachmentMissingFileName(t *testing.T) {
 		t.Errorf("error text = %q, want mention of fileName", tc.Text)
 	}
 }
+
+func TestIsStorageName(t *testing.T) {
+	for name, want := range map[string]bool{
+		"a1b2c3d4.pdf": true, "bucket/a1b2c3d4.pdf": true, "a..b.txt": true, "имя файла.txt": true,
+		"../../../index.html": false, "bucket/../x": false, "./x": false, "/x": false, "x/": false, `..\x`: false,
+	} {
+		if got := isStorageName(name); got != want {
+			t.Errorf("isStorageName(%q) = %v, want %v", name, got, want)
+		}
+	}
+}

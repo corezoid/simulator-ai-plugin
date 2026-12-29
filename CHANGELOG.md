@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+### Security
+- Hosted mode can ask the authorization server whether the caller's token is alive:
+  `SIMULATOR_TOKEN_VERIFY=observe` only writes the verdict to the access log, `enforce` refuses a
+  rejected token with 401. Off by default.
+- Security patch for the import tools and `readAttachment`.
+
 ### Added
 - `getBalance` takes `from`/`to` (unixtime ms, the period turnover of each row, as `getAccount`),
   `highPrecision`, and `accountType`/`incomeType` to narrow its rows (one per account type ×

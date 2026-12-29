@@ -80,6 +80,11 @@ type Config struct {
 	// negative value disables the limit.
 	MaxConcurrentPerToken int
 
+	// TokenVerify asks AuthServerURL whether the caller's token is alive:
+	// "observe" only logs the verdict, "enforce" refuses a rejected token with
+	// 401. Any other value keeps the check off.
+	TokenVerify string
+
 	// AccessLog writes one line per MCP request (method, tool, status,
 	// is_error, duration, caller hash, User-Agent; no token, arguments or
 	// results).
@@ -133,6 +138,10 @@ func NewHandler(s *server.MCPServer, cfg Config) http.Handler {
 	oauth := newOAuthConfig(cfg.ResourceURL, cfg.AuthServerURL)
 
 	limiter := newTokenLimiter(cfg.MaxConcurrentPerToken)
+	var verifier *tokenVerifier
+	if (cfg.TokenVerify == "observe" || cfg.TokenVerify == "enforce") && cfg.AuthServerURL != "" {
+		verifier = newTokenVerifier(strings.TrimRight(cfg.AuthServerURL, "/")+"/face/api/1/workspaces", cfg.TokenVerify == "enforce")
+	}
 
 	mux := http.NewServeMux()
 	if oauth.enabled() {
@@ -144,10 +153,10 @@ func NewHandler(s *server.MCPServer, cfg Config) http.Handler {
 		}
 		return h
 	}
-	mux.Handle(endpoint, logged("bare", requireAuth(limiter.limit(defaultBaseURLHandler(streamSrv, fallbackURL)), oauth)))
+	mux.Handle(endpoint, logged("bare", requireAuth(limiter.limit(defaultBaseURLHandler(streamSrv, fallbackURL)), oauth, verifier)))
 	scoped := limiter.limit(scopedHandler(streamSrv, endpoint, resolver, fallbackURL))
-	mux.Handle(endpoint+"/workspaces/{workspace_id}", logged("workspace", requireAuth(scoped, oauth)))
-	mux.Handle(endpoint+"/workspaces/{workspace_id}/actors/{actor_id}", logged("actor", requireAuth(scoped, oauth)))
+	mux.Handle(endpoint+"/workspaces/{workspace_id}", logged("workspace", requireAuth(scoped, oauth, verifier)))
+	mux.Handle(endpoint+"/workspaces/{workspace_id}/actors/{actor_id}", logged("actor", requireAuth(scoped, oauth, verifier)))
 	if tok := strings.TrimSpace(cfg.OpenAIAppsChallenge); tok != "" {
 		mux.HandleFunc(openAIChallengePath, func(w http.ResponseWriter, _ *http.Request) {
 			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
@@ -177,16 +186,26 @@ func httpContextFunc(ctx context.Context, r *http.Request) context.Context {
 
 // requireAuth refuses requests without a usable Authorization header before
 // they reach the MCP stack: with the RFC 9728 challenge when discovery is
-// configured, with a plain 401 otherwise.
-func requireAuth(inner http.Handler, oauth oauthConfig) http.Handler {
+// configured, with a plain 401 otherwise. With a verifier it also refuses a
+// token the authorization server rejects.
+func requireAuth(inner http.Handler, oauth oauthConfig, verifier *tokenVerifier) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if normalizeAuthorization(r.Header.Get("Authorization")) == "" {
+		auth := normalizeAuthorization(r.Header.Get("Authorization"))
+		if auth == "" {
 			if oauth.enabled() {
 				oauth.challenge(w)
 				return
 			}
 			http.Error(w, "authorization required", http.StatusUnauthorized)
 			return
+		}
+		if verifier != nil {
+			verdict := verifier.verify(r.Context(), strings.TrimPrefix(auth, "Simulator "))
+			accessTokenVerdict(r.Context(), verdict)
+			if verdict == tokenInvalid && verifier.enforce {
+				oauth.refuseToken(w)
+				return
+			}
 		}
 		inner.ServeHTTP(w, r)
 	})
@@ -315,6 +334,16 @@ func (o oauthConfig) enabled() bool { return o.handler != nil }
 func (o oauthConfig) challenge(w http.ResponseWriter) {
 	w.Header().Set("WWW-Authenticate", `Bearer resource_metadata="`+o.metaURL+`"`)
 	http.Error(w, "authorization required", http.StatusUnauthorized)
+}
+
+// refuseToken answers a request whose token the authorization server rejected.
+func (o oauthConfig) refuseToken(w http.ResponseWriter) {
+	challenge := `Bearer error="invalid_token", error_description="token is invalid or expired"`
+	if o.enabled() {
+		challenge += `, resource_metadata="` + o.metaURL + `"`
+	}
+	w.Header().Set("WWW-Authenticate", challenge)
+	http.Error(w, "token is invalid or expired", http.StatusUnauthorized)
 }
 
 func originOf(rawURL string) string {

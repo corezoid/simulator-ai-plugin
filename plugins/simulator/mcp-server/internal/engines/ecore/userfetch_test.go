@@ -31,6 +31,8 @@ func TestIsPublicAddr(t *testing.T) {
 		"fd00:ec2::254":          false, // EC2 IPv6 metadata
 		"::ffff:127.0.0.1":       false, // IPv4-mapped loopback
 		"::ffff:169.254.169.254": false,
+		"::127.0.0.1":            false, // IPv4-compatible loopback
+		"::169.254.169.254":      false, // IPv4-compatible metadata address
 		"64:ff9b::a9fe:a9fe":     false, // NAT64 of 169.254.169.254
 		"2002:a9fe:a9fe::":       false, // 6to4 of 169.254.169.254
 		"2001::1":                false, // Teredo
