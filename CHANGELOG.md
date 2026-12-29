@@ -14,6 +14,8 @@
   that a page sends one `/send` at a time.
 
 ### Fixed
+- Linking actors (`createLink`, `massLink`, `pushGraphFile`) no longer loads a workspace's whole
+  edge type list into memory to find the hierarchy type.
 - `pushSmartForm` rejected page configs that use components and keys added to the renderer since
   June (`extra.ignoreFormValidity` on a button, the `progressBar` class, the `extra` keys of the
   `graph`/`reactions` widgets, `table.extra.showScrollToTop`): the bundled CDU swagger is refreshed
